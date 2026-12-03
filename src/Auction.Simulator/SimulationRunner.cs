@@ -23,6 +23,9 @@ public sealed record SimulationOptions(Uri BaseAddress, string Password, int See
 /// </summary>
 public sealed class SimulationRunner(Profile profile, SimulationOptions options) : IDisposable
 {
+    // Re-reads after a run, one second apart, while its auctions close: at most a minute and a half.
+    private const int DrainPasses = 90;
+
     private readonly ConcurrentBag<BidAttempt> _attempts = [];
     private readonly CancellationTokenSource _stop = new();
 
@@ -183,10 +186,11 @@ public sealed class SimulationRunner(Profile profile, SimulationOptions options)
 
     private async Task<List<AuctionView>> DrainAsync(VirtualUser seller, List<Guid> auctions, CancellationToken cancellationToken)
     {
-        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(90);
-        while (true)
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(DrainPasses);
+        var views = new List<AuctionView>();
+        for (var pass = 0; pass < DrainPasses; pass++)
         {
-            var views = new List<AuctionView>();
+            views = [];
             foreach (var id in auctions)
             {
                 if (await seller.AuctionAsync(id, cancellationToken) is { } view)
@@ -202,6 +206,8 @@ public sealed class SimulationRunner(Profile profile, SimulationOptions options)
 
             await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
         }
+
+        return views;
     }
 
     // The simulator's own auctions from this run; the standalone verifier checks everything.

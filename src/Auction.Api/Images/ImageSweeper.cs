@@ -1,3 +1,5 @@
+using Auction.Domain;
+
 namespace Auction.Api.Images;
 
 /// <summary>
@@ -8,6 +10,8 @@ internal sealed partial class ImageSweeper(ImageStore store, ILogger<ImageSweepe
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
 
+    private const int MaxBatchesPerPass = 100;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(Interval);
@@ -15,10 +19,8 @@ internal sealed partial class ImageSweeper(ImageStore store, ILogger<ImageSweepe
         {
             try
             {
-                while (await store.SweepAsync(stoppingToken) > 0)
-                {
-                    // A full batch may leave more.
-                }
+                // Any deleted blob may mean a full batch with more behind it; a capped pass leaves the rest for the next tick.
+                _ = await Batches.DrainAsync(store.SweepAsync, fullBatch: 1, MaxBatchesPerPass, stoppingToken);
             }
             catch (Npgsql.NpgsqlException e)
             {

@@ -28,6 +28,9 @@ public sealed record VerifierReport(int AuctionsChecked, int BidsChecked, IReadO
 /// </summary>
 public static class InvariantVerifier
 {
+    // A whole hosted demo is a few hundred thousand rows; a run past this should be scoped with --since.
+    private const int MaxVerifierRows = 10_000_000;
+
     private const string AuctionsSql = """
         SELECT id, seller_id, status, opening_price_cents, increment_cents, floor_type, reserve_cents, bid_entry,
                starts_at, ends_at, current_price_cents, leader_id, accepted_bid_count, outcome
@@ -216,8 +219,13 @@ public static class InvariantVerifier
         command.Parameters.Add(new NpgsqlParameter { Value = (object?)scope.SellerId ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<T>();
-        while (await reader.ReadAsync(cancellationToken))
+        for (var row = 0; row <= MaxVerifierRows && await reader.ReadAsync(cancellationToken); row++)
         {
+            if (row == MaxVerifierRows)
+            {
+                throw new InvalidOperationException($"The verifier reads at most {MaxVerifierRows} rows per query; narrow the scope with --since.");
+            }
+
             rows.Add(read(reader));
         }
 

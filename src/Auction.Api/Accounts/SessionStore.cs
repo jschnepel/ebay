@@ -12,6 +12,9 @@ namespace Auction.Api.Accounts;
 /// </summary>
 internal sealed class SessionStore(NpgsqlDataSource dataSource, Caching.RedisJobs redis)
 {
+    // One active session per account (AUTH-02), so more than a handful means something is wrong.
+    private const int MaxSessionsPerAccount = 1_000;
+
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(1);
 
     private const string RevokeAllSql =
@@ -66,8 +69,13 @@ internal sealed class SessionStore(NpgsqlDataSource dataSource, Caching.RedisJob
         command.Parameters.Add(new NpgsqlParameter { Value = user.Value });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var ended = new List<Guid>();
-        while (await reader.ReadAsync(cancellationToken))
+        for (var row = 0; row <= MaxSessionsPerAccount && await reader.ReadAsync(cancellationToken); row++)
         {
+            if (row == MaxSessionsPerAccount)
+            {
+                throw new InvalidOperationException($"An account has more than {MaxSessionsPerAccount} live sessions.");
+            }
+
             ended.Add(reader.GetGuid(0));
         }
 

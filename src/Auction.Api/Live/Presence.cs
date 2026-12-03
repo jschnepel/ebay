@@ -13,6 +13,7 @@ public sealed class Presence(Caching.RedisJobs redis, TimeProvider clock) : Back
     private const string Key = "presence";
     private static readonly TimeSpan Heartbeat = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan Expiry = TimeSpan.FromSeconds(45);
+    private const int MaxUpdateAttempts = 64;
 
     private readonly ConcurrentDictionary<Guid, int> _connections = new();
 
@@ -31,7 +32,9 @@ public sealed class Presence(Caching.RedisJobs redis, TimeProvider clock) : Back
 
     public async Task DisconnectedAsync(Guid userId)
     {
-        while (_connections.TryGetValue(userId, out var count))
+        // A compare-and-swap that loses a race reads the new count and tries again; the bound only stops a
+        // pathological storm of connects for one user, and the count is advisory (REL-02), so giving up is safe.
+        for (var attempt = 0; attempt < MaxUpdateAttempts && _connections.TryGetValue(userId, out var count); attempt++)
         {
             if (count > 1 && _connections.TryUpdate(userId, count - 1, count))
             {

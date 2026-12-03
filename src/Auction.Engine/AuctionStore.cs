@@ -48,6 +48,9 @@ internal sealed record AuctionChange(AuctionState After, IReadOnlyList<BidStep> 
 /// <summary>The SQL for one auction command. Every method runs inside the caller's transaction.</summary>
 internal static class AuctionStore
 {
+    // One row per bidder with a proxy maximum on the auction; far above any real auction.
+    private const int MaxProxyMaximaPerAuction = 100_000;
+
     private const string Columns =
         "id, seller_id, status, title, description, opening_price_cents, increment_cents, floor_type, reserve_cents, " +
         "bid_entry, starts_at, ends_at, current_price_cents, leader_id, accepted_bid_count, outcome, version";
@@ -132,8 +135,13 @@ internal static class AuctionStore
         var now = await reader.GetFieldValueAsync<DateTimeOffset>(0, cancellationToken);
         await reader.NextResultAsync(cancellationToken);
         var maxima = ImmutableList.CreateBuilder<ProxyMaximum>();
-        while (await reader.ReadAsync(cancellationToken))
+        for (var maximum = 0; maximum <= MaxProxyMaximaPerAuction && await reader.ReadAsync(cancellationToken); maximum++)
         {
+            if (maximum == MaxProxyMaximaPerAuction)
+            {
+                throw new InvalidOperationException($"An auction has more than {MaxProxyMaximaPerAuction} proxy maxima.");
+            }
+
             maxima.Add(new ProxyMaximum(new UserId(reader.GetGuid(0)), new Money(reader.GetInt64(1)), reader.GetInt64(2)));
         }
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Auction.Domain;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -12,6 +13,8 @@ namespace Auction.Engine;
 /// </summary>
 public sealed partial class CloseWorker(AuctionEngine engine, EngineOptions options, ILogger<CloseWorker> logger) : BackgroundService
 {
+    private const int MaxBatchesPerPass = 100;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.CloseWorkerEnabled)
@@ -53,16 +56,13 @@ public sealed partial class CloseWorker(AuctionEngine engine, EngineOptions opti
     {
         try
         {
-            int advanced;
-            do
+            // A capped pass leaves the rest for the next tick.
+            var pass = await Batches.DrainAsync(
+                async ct => await engine.AdvanceDueAuctionsAsync(ct), options.SweepBatchSize, MaxBatchesPerPass, stoppingToken);
+            if (pass.Total > 0)
             {
-                advanced = await engine.AdvanceDueAuctionsAsync(stoppingToken);
-                if (advanced > 0)
-                {
-                    LogAdvanced(logger, advanced);
-                }
+                LogAdvanced(logger, (int)pass.Total);
             }
-            while (advanced >= options.SweepBatchSize);
         }
         catch (NpgsqlException e)
         {

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 
 namespace Auction.Api.Images;
 
@@ -11,6 +12,9 @@ public sealed record ImageInfo(string ContentType, int Width, int Height);
 /// </summary>
 public static class ImageFormat
 {
+    // A real JPEG has a few dozen segments before its frame header; this only stops a crafted file walking forever.
+    private const int MaxJpegSegments = 1_024;
+
     public const string Jpeg = "image/jpeg";
     public const string Png = "image/png";
     public const string WebP = "image/webp";
@@ -43,7 +47,7 @@ public static class ImageFormat
     private static (int Width, int Height)? JpegSize(ReadOnlySpan<byte> data)
     {
         var at = 2;
-        while (at + 9 < data.Length)
+        for (var segment = 0; segment < MaxJpegSegments && at + 9 < data.Length; segment++)
         {
             if (data[at] != 0xFF)
             {
@@ -58,6 +62,7 @@ public static class ImageFormat
                 return (BinaryPrimitives.ReadUInt16BigEndian(data[(at + 7)..]), BinaryPrimitives.ReadUInt16BigEndian(data[(at + 5)..]));
             }
 
+            Debug.Assert(length >= 0, "A segment length is unsigned, so the walk always moves forward.");
             at += 2 + length;
         }
 

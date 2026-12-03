@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Auction.Domain;
 using Npgsql;
 
@@ -16,6 +17,7 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
     private const string ForeignKeyViolation = "23503";
     private const string SweptImage = "fk_auction_images_image_blobs_blob_id";
     private const int KeySweepBatchSize = 1_000;
+    private const int MaxBatchesPerPass = 100;
 
     public const int ReasonMaxLength = 500;
 
@@ -236,16 +238,12 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
     public async Task<int> SweepExpiredKeysAsync(CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        var total = 0;
-        int deleted;
-        do
-        {
-            deleted = await IdempotencyStore.SweepAsync(connection, options.KeyRetention, KeySweepBatchSize, cancellationToken);
-            total += deleted;
-        }
-        while (deleted == KeySweepBatchSize);
-
-        return total;
+        var pass = await Batches.DrainAsync(
+            async ct => await IdempotencyStore.SweepAsync(connection, options.KeyRetention, KeySweepBatchSize, ct),
+            KeySweepBatchSize,
+            MaxBatchesPerPass,
+            cancellationToken);
+        return (int)pass.Total;
     }
 
     private Task<CommandOutcome> RunAsync(
@@ -283,23 +281,23 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
     {
         // One span for the whole command, every attempt included (OBS-01); the database spans nest under it.
         using var span = EngineTelemetry.Source.StartActivity(EngineTelemetry.TransactionSpan);
-        var outcome = await RetryAsync(context, attempt, cancellationToken);
+        var outcome = await RetryAsync(context, attempt, span, cancellationToken);
         span?.SetTag("auction.id", outcome.AuctionId?.ToString()).SetTag("auction.outcome", outcome.Error.ToString());
         return outcome;
     }
 
     private async Task<CommandOutcome> RetryAsync(
-        CommandContext context, Func<Task<CommandOutcome>> attempt, CancellationToken cancellationToken)
+        CommandContext context, Func<Task<CommandOutcome>> attempt, Activity? span, CancellationToken cancellationToken)
     {
         if (!IdempotencyStore.IsValidKey(context.IdempotencyKey))
         {
             return new CommandOutcome { Error = CommandError.InvalidKey };
         }
 
-        var tries = 0;
-        while (true)
+        Debug.Assert(options.MaxAttempts >= 1, "EngineOptions.IsValid requires at least one attempt.");
+        for (var tries = 1; tries <= options.MaxAttempts; tries++)
         {
-            tries++;
+            span?.SetTag("auction.attempts", tries);
             try
             {
                 return await attempt();
@@ -318,6 +316,10 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
                 return new CommandOutcome { Error = CommandError.NotFound };
             }
         }
+
+        // Unreachable: the last attempt either returns or is caught as Busy, since the retry filter excludes it.
+        Debug.Assert(false, "Every attempt failed without reaching an outcome.");
+        return new CommandOutcome { Error = CommandError.Busy };
     }
 
     private static bool IsRetryable(PostgresException e) =>

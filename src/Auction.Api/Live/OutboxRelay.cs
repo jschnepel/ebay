@@ -1,4 +1,5 @@
 using Auction.Api.Hosting;
+using Auction.Domain;
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 
@@ -24,6 +25,7 @@ internal sealed partial class OutboxRelay(
 {
     public const string Channel = "auction_outbox";
     public const int BatchSize = 100;
+    private const int MaxBatchesPerPass = 100;
 
     // An arbitrary application-wide key for pg_try_advisory_lock; only the relay uses it.
     private const long RelayLockKey = 7_316_891_420_551_002;
@@ -124,12 +126,12 @@ internal sealed partial class OutboxRelay(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            while (await PublishBatchAsync(stoppingToken) == BatchSize)
+            // A capped pass goes straight to the next one; otherwise wait for a NOTIFY or the poll interval.
+            var pass = await Batches.DrainAsync(async ct => await PublishBatchAsync(ct), BatchSize, MaxBatchesPerPass, stoppingToken);
+            if (!pass.Capped)
             {
-                // A full batch: more may be waiting.
+                await connection.WaitAsync(options.RelayPollInterval, stoppingToken);
             }
-
-            await connection.WaitAsync(options.RelayPollInterval, stoppingToken);
         }
     }
 
