@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Auction.IntegrationTests.Api;
 using Auction.IntegrationTests.Browser;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 using Auction.Migrator;
 using Auction.Simulator;
 using Auction.Simulator.Control;
@@ -282,12 +283,8 @@ public sealed class LiveMarketplaceTests(ResetDatabase own) : IClassFixture<Rese
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what, TimeSpan? within = null)
     {
-        var deadline = DateTimeOffset.UtcNow + (within ?? TimeSpan.FromSeconds(90));
-        while (!await condition())
-        {
-            Assert.True(DateTimeOffset.UtcNow < deadline, $"Timed out waiting for {what}.");
-            await Task.Delay(500, Ct);
-        }
+        var interval = TimeSpan.FromMilliseconds(500);
+        await Poll.UntilAsync(condition, met => met, Poll.AttemptsWithin(within ?? TimeSpan.FromSeconds(90), interval), interval, what);
     }
 
     private sealed class Running(LiveMarketplace marketplace, CancellationTokenSource stop, Task run) : IAsyncDisposable

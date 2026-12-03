@@ -71,8 +71,9 @@ public sealed class StackUnderTest : IAsyncLifetime
     public async Task WaitUntilReadyAsync()
     {
         using var http = Client();
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(90);
-        while (true)
+        // Ninety seconds of probes, half a second apart.
+        const int probes = 180;
+        for (var probe = 0; probe < probes; probe++)
         {
             try
             {
@@ -82,14 +83,15 @@ public sealed class StackUnderTest : IAsyncLifetime
                     return;
                 }
             }
-            catch (HttpRequestException) when (DateTimeOffset.UtcNow < deadline)
+            catch (HttpRequestException)
             {
                 // The container is still starting.
             }
 
-            Assert.True(DateTimeOffset.UtcNow < deadline, "The stack did not report ready within 90 seconds.");
             await Task.Delay(500, Ct);
         }
+
+        Assert.Fail("The stack did not report ready within 90 seconds.");
     }
 
     /// <summary>A fresh browser context (its own cookies) with one page, at the stack's address.</summary>
@@ -156,8 +158,11 @@ public sealed class StackUnderTest : IAsyncLifetime
 
     private static string RepositoryRoot()
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        const int maxDepth = 12;
+        var depth = 0;
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null && depth < maxDepth; directory = directory.Parent)
         {
+            depth++;
             if (File.Exists(Path.Combine(directory.FullName, "Auction.slnx")))
             {
                 return directory.FullName;

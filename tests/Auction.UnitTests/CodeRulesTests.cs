@@ -13,7 +13,7 @@ public sealed class CodeRulesTests
 
     [Theory]
     [InlineData("goto", @"\bgoto\b")]
-    [InlineData("while (true)", @"\bwhile\s*\(\s*true\s*\)", Skip = "The existing loops get visible bounds in the next two commits.")]
+    [InlineData("while (true)", @"\bwhile\s*\(\s*true\s*\)")]
     [InlineData("for (;;)", @"\bfor\s*\(\s*;\s*;\s*\)")]
     [InlineData("unsafe", @"\bunsafe\b")]
     [InlineData("dynamic", @"\bdynamic\b")]

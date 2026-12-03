@@ -1,6 +1,7 @@
 using Auction.Engine;
 using Auction.IntegrationTests.Api;
 using Auction.IntegrationTests.EngineService;
+using Auction.IntegrationTests.Infrastructure;
 using Auction.Migrator;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Networks;
@@ -208,10 +209,11 @@ public sealed class MigratedDatabase : IAsyncLifetime
     /// <summary>Waits until the database clock reaches <paramref name="moment"/>.</summary>
     public async Task WaitUntilAsync(DateTimeOffset moment)
     {
-        while (await NowAsync() < moment)
-        {
-            await Task.Delay(100, TestContext.Current.CancellationToken);
-        }
+        var interval = TimeSpan.FromMilliseconds(100);
+        var gap = moment - await NowAsync();
+        // The database clock runs with the test's, so the gap plus a few seconds of slack always suffices.
+        var attempts = Poll.AttemptsWithin(gap > TimeSpan.Zero ? gap + TimeSpan.FromSeconds(5) : TimeSpan.Zero, interval);
+        await Poll.UntilAsync(NowAsync, now => now >= moment, attempts, interval, $"the database clock to reach {moment:O}");
     }
 
     public string ConnectionStringFor(string role) =>

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 
 namespace Auction.IntegrationTests.Api;
 
@@ -164,7 +165,7 @@ public sealed class AdminUserApiTests(MigratedDatabase db)
     {
         var items = new List<JsonElement>();
         string? cursor = null;
-        do
+        for (var pages = 0; pages < Poll.MaxPages; pages++)
         {
             var separator = path.Contains('?', StringComparison.Ordinal) ? '&' : '?';
             var url = path + (query is null ? "" : $"{separator}{query}");
@@ -176,8 +177,13 @@ public sealed class AdminUserApiTests(MigratedDatabase db)
             var page = await admin.GetJsonAsync(url);
             items.AddRange(page.GetProperty("items").EnumerateArray());
             cursor = page.GetProperty("nextCursor").GetString();
+            if (cursor is null)
+            {
+                break;
+            }
         }
-        while (cursor is not null);
+
+        Assert.Null(cursor);
 
         return items;
     }

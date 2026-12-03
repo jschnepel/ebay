@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -86,14 +87,19 @@ public sealed partial class ApiBoundaryTests(MigratedDatabase db)
 
         var seen = new List<(DateTimeOffset EndsAt, Guid Id)>();
         string? cursor = null;
-        do
+        for (var pages = 0; pages < Poll.MaxPages; pages++)
         {
             var page = await anonymous.GetJsonAsync("/api/v1/auctions?pageSize=4" + (cursor is null ? "" : $"&cursor={cursor}"));
             seen.AddRange(page.GetProperty("items").EnumerateArray()
                 .Select(a => (a.GetProperty("endsAt").GetDateTimeOffset(), a.GetProperty("id").GetGuid())));
             cursor = page.GetProperty("nextCursor").GetString();
+            if (cursor is null)
+            {
+                break;
+            }
         }
-        while (cursor is not null);
+
+        Assert.Null(cursor);
 
         Assert.Equal(seen.Count, seen.Select(a => a.Id).Distinct().Count());
         Assert.Equal(seen.OrderBy(a => a.EndsAt).ThenBy(a => a.Id.ToString()).Select(a => a.Id), seen.Select(a => a.Id));

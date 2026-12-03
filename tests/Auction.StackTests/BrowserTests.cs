@@ -17,9 +17,10 @@ public sealed class BrowserTests(StackUnderTest stack)
     public async Task The_live_marketplace_has_photographed_listings_within_two_minutes_and_their_photos_load()
     {
         using var anonymous = stack.Client();
-        var deadline = DateTimeOffset.UtcNow.AddMinutes(2);
+        // Two minutes of checks, five seconds apart.
+        const int checks = 24;
         var (active, photographed) = (0, 0);
-        while (DateTimeOffset.UtcNow < deadline)
+        for (var check = 0; check < checks; check++)
         {
             (active, photographed) = await ActiveListingsAsync(anonymous);
             if (photographed >= 12)
@@ -45,8 +46,10 @@ public sealed class BrowserTests(StackUnderTest stack)
     private static async Task<(int Active, int Photographed)> ActiveListingsAsync(HttpClient http)
     {
         var (active, photographed) = (0, 0);
+        // The live marketplace keeps about 40 listings, one page of 50; ten pages is far beyond it.
+        const int maxPages = 10;
         string? cursor = null;
-        do
+        for (var pages = 0; pages < maxPages; pages++)
         {
             var url = "/api/v1/auctions?status=active&pageSize=50" + (cursor is null ? "" : $"&cursor={Uri.EscapeDataString(cursor)}");
             using var page = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync(new Uri(url, UriKind.Relative), TestContext.Current.CancellationToken));
@@ -57,8 +60,13 @@ public sealed class BrowserTests(StackUnderTest stack)
             }
 
             cursor = page.RootElement.TryGetProperty("nextCursor", out var next) && next.ValueKind == System.Text.Json.JsonValueKind.String ? next.GetString() : null;
+            if (cursor is null)
+            {
+                break;
+            }
         }
-        while (cursor is not null);
+
+        Assert.Null(cursor);
 
         return (active, photographed);
     }

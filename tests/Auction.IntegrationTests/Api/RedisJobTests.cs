@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Auction.Api.Live;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Auction.IntegrationTests.Api;
@@ -233,7 +234,7 @@ public sealed class RedisJobTests(MigratedDatabase db)
     {
         var ids = new List<Guid>();
         var next = url;
-        while (true)
+        for (var pages = 0; pages < Poll.MaxPages; pages++)
         {
             var page = await api.Anonymous().GetJsonAsync(next);
             ids.AddRange(page.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()));
@@ -244,5 +245,8 @@ public sealed class RedisJobTests(MigratedDatabase db)
 
             next = $"{url}&cursor={Uri.EscapeDataString(cursor)}";
         }
+
+        Assert.Fail($"More than {Poll.MaxPages} pages at {url}.");
+        return ids;
     }
 }

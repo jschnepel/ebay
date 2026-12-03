@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 
 namespace Auction.IntegrationTests.Api;
 
@@ -157,13 +158,18 @@ public sealed class EventLogApiTests(MigratedDatabase db)
 
         var keys = new List<string>();
         string? cursor = null;
-        do
+        for (var pages = 0; pages < Poll.MaxPages; pages++)
         {
             var page = await admin.Http.GetJsonAsync($"/api/v1/admin/events?user={user}&pageSize=2{(cursor is null ? "" : $"&cursor={cursor}")}");
             keys.AddRange(page.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("key").GetString()!));
             cursor = page.GetProperty("nextCursor").GetString();
+            if (cursor is null)
+            {
+                break;
+            }
         }
-        while (cursor is not null);
+
+        Assert.Null(cursor);
 
         Assert.Equal(4, keys.Count);
         Assert.Equal(4, keys.Distinct().Count());
@@ -310,13 +316,18 @@ public sealed class EventLogApiTests(MigratedDatabase db)
         var from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O", CultureInfo.InvariantCulture));
         var events = new List<Event>();
         string? cursor = null;
-        do
+        for (var pages = 0; pages < Poll.MaxPages; pages++)
         {
             var page = await admin.GetJsonAsync($"/api/v1/admin/events?from={from}{filters}{(cursor is null ? "" : $"&cursor={cursor}")}");
             events.AddRange(page.GetProperty("items").EnumerateArray().Select(Event.From));
             cursor = page.GetProperty("nextCursor").GetString();
+            if (cursor is null)
+            {
+                break;
+            }
         }
-        while (cursor is not null);
+
+        Assert.Null(cursor);
 
         return events;
     }

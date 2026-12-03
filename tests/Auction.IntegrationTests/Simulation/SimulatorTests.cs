@@ -5,6 +5,7 @@ using System.Text.Json;
 using Auction.IntegrationTests.Api;
 using Auction.IntegrationTests.Browser;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 using Auction.Migrator;
 using Auction.Simulator;
 using Auction.Simulator.Control;
@@ -248,16 +249,7 @@ public sealed class SimulatorTests(MigratedDatabase db)
         return (process.ExitCode, await output + await errors);
     }
 
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Auction.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("The repository root (Auction.slnx) was not found.");
-    }
+    private static string RepositoryRoot() => Poll.RepositoryRoot();
 }
 
 [CollectionDefinition(Name, DisableParallelization = true)]

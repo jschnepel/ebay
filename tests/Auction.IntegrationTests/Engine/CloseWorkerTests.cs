@@ -1,6 +1,7 @@
 using Auction.Domain;
 using Auction.Engine;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 using Microsoft.Extensions.Logging.Abstractions;
 using static Auction.IntegrationTests.Engine.EngineScenario;
 
@@ -21,6 +22,10 @@ public sealed class SweepDatabase : IAsyncLifetime
 
 public sealed class CloseWorkerTests(SweepDatabase sweep) : IClassFixture<SweepDatabase>
 {
+    // Fifteen seconds of polls, 100 ms apart.
+    private const int WorkerPolls = 150;
+    private static readonly TimeSpan WorkerPollInterval = TimeSpan.FromMilliseconds(100);
+
     private readonly MigratedDatabase _db = sweep.Db;
     private readonly AuctionEngine _engine = sweep.Db.CreateEngine(ShortAuctions);
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
@@ -176,11 +181,7 @@ public sealed class CloseWorkerTests(SweepDatabase sweep) : IClassFixture<SweepD
         using var worker = new CloseWorker(_engine, ShortAuctions with { SweepInterval = TimeSpan.FromMilliseconds(200) }, NullLogger<CloseWorker>.Instance);
 
         await worker.StartAsync(_ct);
-        var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (await StatusAsync(id) != "closed" && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100, _ct);
-        }
+        await Poll.UntilAsync(() => StatusAsync(id), status => status == "closed", WorkerPolls, WorkerPollInterval, "the worker to close the auction");
 
         await worker.StopAsync(_ct);
         Assert.Equal("closed", await StatusAsync(id));
@@ -199,11 +200,7 @@ public sealed class CloseWorkerTests(SweepDatabase sweep) : IClassFixture<SweepD
         using var worker = new CloseWorker(_engine, ShortAuctions with { SweepInterval = TimeSpan.FromMilliseconds(200) }, NullLogger<CloseWorker>.Instance);
 
         await worker.StartAsync(_ct);
-        var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (await RecordsAsync(context) > 0 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100, _ct);
-        }
+        await Poll.UntilAsync(() => RecordsAsync(context), left => left == 0, WorkerPolls, WorkerPollInterval, "the worker to delete the records");
 
         await worker.StopAsync(_ct);
         Assert.Equal(0, await RecordsAsync(context));

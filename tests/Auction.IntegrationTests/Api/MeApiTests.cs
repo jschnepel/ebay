@@ -1,5 +1,6 @@
 using System.Net;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 
 namespace Auction.IntegrationTests.Api;
 
@@ -77,13 +78,18 @@ public sealed class MeApiTests(MigratedDatabase db)
     {
         var ids = new List<Guid>();
         string? cursor = null;
-        do
+        for (var pages = 0; pages < Poll.MaxPages; pages++)
         {
             var page = await user.Http.GetJsonAsync(cursor is null ? url : $"{url}?cursor={Uri.EscapeDataString(cursor)}");
             ids.AddRange(page.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()));
             cursor = page.GetProperty("nextCursor").GetString();
+            if (cursor is null)
+            {
+                break;
+            }
         }
-        while (cursor is not null);
+
+        Assert.Null(cursor);
 
         return ids;
     }

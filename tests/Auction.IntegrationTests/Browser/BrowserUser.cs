@@ -72,7 +72,9 @@ internal static partial class BrowserUser
         var row = page.GetByTestId("auction-row").Filter(new() { HasText = title });
         var more = page.GetByRole(AriaRole.Button, new() { Name = "Show more" });
         await Assertions.Expect(page.GetByTestId("auction-row").First).ToBeVisibleAsync();
-        while (await row.CountAsync() == 0 && await more.CountAsync() > 0)
+        // Linked into the stack tests too, so the bound is local: far more pages than any test directory has.
+        const int maxPages = 100;
+        for (var pages = 0; pages < maxPages && await row.CountAsync() == 0 && await more.CountAsync() > 0; pages++)
         {
             var shown = await page.GetByTestId("auction-row").CountAsync();
             await more.ClickAsync();

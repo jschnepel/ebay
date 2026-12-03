@@ -2,6 +2,7 @@ using System.Net;
 using System.Threading.Channels;
 using Auction.IntegrationTests.Api;
 using Auction.IntegrationTests.Database;
+using Auction.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Auction.IntegrationTests.Live;
@@ -14,6 +15,7 @@ namespace Auction.IntegrationTests.Live;
 public sealed class LiveHintTests(MigratedDatabase db)
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan StampPollInterval = TimeSpan.FromMilliseconds(50);
 
     [Fact]
     public async Task A_bid_reaches_watchers_of_the_auction_and_of_the_directory_with_the_new_version_within_two_seconds()
@@ -90,14 +92,13 @@ public sealed class LiveHintTests(MigratedDatabase db)
         Assert.Equal(version, (await watcher.NextForAsync(id, Bound, minimumVersion: version)).Version);
 
         // The relay stamps an event just after sending it.
-        var deadline = DateTime.UtcNow + Bound;
-        DateTime? stamped;
-        do
-        {
-            stamped = await db.ScalarAsync<DateTime?>(
-                MigratedDatabase.Migrator, "SELECT published_at FROM outbox_events WHERE auction_id = $1 AND auction_version = $2", id, version);
-        }
-        while (stamped is null && DateTime.UtcNow < deadline);
+        var stamped = await Poll.UntilAsync(
+            () => db.ScalarAsync<DateTime?>(
+                MigratedDatabase.Migrator, "SELECT published_at FROM outbox_events WHERE auction_id = $1 AND auction_version = $2", id, version),
+            published => published is not null,
+            Poll.AttemptsWithin(Bound, StampPollInterval),
+            StampPollInterval,
+            "the relay to stamp the event");
 
         Assert.NotNull(stamped);
     }
@@ -133,6 +134,9 @@ public sealed class LiveHintTests(MigratedDatabase db)
 /// <summary>A SignalR client on the in-process API that records every hint it receives, in order.</summary>
 internal sealed class HintWatcher : IAsyncDisposable
 {
+    // Far more hints than any test publishes while it waits for one.
+    private const int MaxHintsScanned = 10_000;
+
     private readonly HubConnection _connection;
     private readonly Channel<Hint> _hints = Channel.CreateUnbounded<Hint>();
     private readonly List<Hint> _seen = [];
@@ -196,7 +200,7 @@ internal sealed class HintWatcher : IAsyncDisposable
         timeout.CancelAfter(bound);
         try
         {
-            while (true)
+            for (var read = 0; read < MaxHintsScanned; read++)
             {
                 var hint = await _hints.Reader.ReadAsync(timeout.Token);
                 if (hint.AuctionId == auctionId && hint.Version >= minimumVersion)
@@ -204,6 +208,9 @@ internal sealed class HintWatcher : IAsyncDisposable
                     return hint;
                 }
             }
+
+            Assert.Fail($"No hint for {auctionId} (version >= {minimumVersion}) among {MaxHintsScanned} hints.");
+            throw new InvalidOperationException("Assert.Fail always throws.");
         }
         catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
         {

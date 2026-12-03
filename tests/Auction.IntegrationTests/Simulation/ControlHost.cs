@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Auction.IntegrationTests.Api;
+using Auction.IntegrationTests.Infrastructure;
 using Auction.Simulator.Control;
 using Microsoft.AspNetCore.Builder;
 
@@ -45,19 +46,17 @@ public sealed class ControlHost : IAsyncDisposable
     public static async Task<JsonElement> WaitForAsync(
         HttpClient http, Func<JsonElement, bool> condition, string url = "runs/current", string? property = null)
     {
-        var deadline = DateTimeOffset.UtcNow.AddMinutes(1);
-        while (true)
-        {
-            var body = await http.GetJsonAsync(url);
-            var run = property is null ? body : body.GetProperty(property);
-            if (condition(run))
+        var interval = TimeSpan.FromMilliseconds(250);
+        return await Poll.UntilAsync(
+            async () =>
             {
-                return run;
-            }
-
-            Assert.True(DateTimeOffset.UtcNow < deadline, $"Timed out waiting on the simulator: {run}");
-            await Task.Delay(250, TestContext.Current.CancellationToken);
-        }
+                var body = await http.GetJsonAsync(url);
+                return property is null ? body : body.GetProperty(property);
+            },
+            condition,
+            Poll.AttemptsWithin(TimeSpan.FromMinutes(1), interval),
+            interval,
+            "the simulator");
     }
 
     public async ValueTask DisposeAsync()
