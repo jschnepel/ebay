@@ -19,6 +19,8 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
 
     public const int ReasonMaxLength = 500;
 
+    private readonly AuctionLanes _lanes = new(options.LaneQueueLimit, options.LaneWaitTimeout);
+
     /// <summary>The result of applying the rules to a locked auction: an outcome, and a change if accepted.</summary>
     private sealed record Decision(CommandOutcome Outcome, AuctionChange? Change);
 
@@ -250,13 +252,25 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
         CommandContext context, AuctionId auctionId, byte[] requestHash, Func<LockedAuction, DateTimeOffset, Decision> decide, CancellationToken cancellationToken) =>
         RunLoadedAsync(context, auctionId, requestHash, (_, auction, now, _) => Task.FromResult(decide(auction, now)), cancellationToken);
 
-    /// <summary>A command that reads more under the auction lock (images, the seller's limits) before it decides.</summary>
+    /// <summary>
+    /// A command that reads more under the auction lock (images, the seller's limits) before it decides. It waits
+    /// in the auction's lane first, so it takes a pooled connection only when it is next on that auction.
+    /// </summary>
     private Task<CommandOutcome> RunLoadedAsync(
         CommandContext context, AuctionId auctionId, byte[] requestHash, Func<NpgsqlBatchFactory, LockedAuction, DateTimeOffset, CancellationToken, Task<Decision>> decide,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return WithRetriesAsync(context, () => RunOnceAsync(context, auctionId, requestHash, decide, cancellationToken), cancellationToken);
+        // Checked before the lane, so a malformed request never takes a lane slot or waits for one.
+        if (!IdempotencyStore.IsValidKey(context.IdempotencyKey))
+        {
+            return Task.FromResult(new CommandOutcome { Error = CommandError.InvalidKey });
+        }
+
+        return _lanes.RunAsync(
+            auctionId,
+            () => WithRetriesAsync(context, () => RunOnceAsync(context, auctionId, requestHash, decide, cancellationToken), cancellationToken),
+            cancellationToken);
     }
 
     // A lock timeout or deadlock leaves nothing behind, so the whole command is retried after a short,

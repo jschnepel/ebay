@@ -84,6 +84,7 @@ sequenceDiagram
   B->>A: POST /api/v1/auctions/{id}/bids (JSON, Idempotency-Key)
   A->>A: cookie session valid? Origin OK? rate limit (Redis)
   A->>E: PlaceBid(request_id = key, actor = principal), with deadline
+  E->>E: wait in the auction's lane until the command ahead finishes (full or too long: Busy, 503)
   E->>P: BEGIN, then SET LOCAL lock_timeout
   E->>P: SELECT auction FOR UPDATE, then t = clock_timestamp()
   E->>P: SELECT idempotency row: seen this key?
@@ -101,6 +102,8 @@ sequenceDiagram
   H-->>B: hint to every open browser on that auction
   B->>A: GET auction (applied only if version is newer)
 ```
+
+**One lane per auction.** Commands on one auction can only run one at a time on its row lock, so the engine queues them in memory, per auction, and only the command at the front takes a pooled connection. A busy auction then holds one connection at most, and bids on every other auction still find one free. A lane holds the running command and up to 100 waiting ones; the next, or one that waits past 10 s, gets the same retryable Busy as a lock timeout (503 with Retry-After), without touching the database; behind the API, its 5 s deadline on every engine call ends a long wait first. Lanes exist only while a command is in flight. They are per engine instance and only order who asks for the lock next: the row lock still decides correctness ([ADR-0005](decisions/0005-one-lane-per-auction.md)).
 
 **Decision flow inside the engine for one bid:**
 

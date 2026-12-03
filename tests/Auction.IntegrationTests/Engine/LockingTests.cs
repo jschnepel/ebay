@@ -93,16 +93,7 @@ public sealed class LockingTests(MigratedDatabase db)
             context.IdempotencyKey));
     }
 
-    /// <summary>Locks the auction row from another transaction until the returned holder commits or is disposed.</summary>
-    private async Task<LockHolder> HoldLockAsync(AuctionId id)
-    {
-        var connection = await db.OpenAsync(MigratedDatabase.Engine);
-        var transaction = await connection.BeginTransactionAsync(_ct);
-        await using var command = new NpgsqlCommand("SELECT 1 FROM auctions WHERE id = $1 FOR UPDATE", connection, transaction);
-        command.Parameters.Add(new NpgsqlParameter { Value = id.Value });
-        await command.ExecuteNonQueryAsync(_ct);
-        return new LockHolder(connection, transaction);
-    }
+    private Task<LockHolder> HoldLockAsync(AuctionId id) => LockHolder.HoldAsync(db, id);
 
     /// <summary>A trigger, scoped to one auction, that makes its outbox insert fail after the bid rows are written.</summary>
     private async Task<FaultTrigger> FailOutboxWritesAsync(AuctionId id)
@@ -120,17 +111,6 @@ public sealed class LockingTests(MigratedDatabase db)
                 FOR EACH ROW EXECUTE FUNCTION auction.{name}();
             """);
         return new FaultTrigger(db, name);
-    }
-
-    private sealed class LockHolder(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
-    {
-        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
-
-        public async ValueTask DisposeAsync()
-        {
-            await transaction.DisposeAsync();
-            await connection.DisposeAsync();
-        }
     }
 
     private sealed class FaultTrigger(MigratedDatabase db, string name) : IAsyncDisposable

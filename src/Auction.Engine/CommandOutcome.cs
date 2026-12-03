@@ -84,6 +84,18 @@ public sealed record EngineOptions
     /// <summary>Attempts per command when a lock times out or a deadlock is detected.</summary>
     public int MaxAttempts { get; init; } = 3;
 
+    /// <summary>
+    /// Commands that may wait in an auction's lane behind the one running; the next gets <see cref="CommandError.Busy"/>
+    /// at once. Above the 50 simulated bidders, so a hot burst queues instead of being turned away.
+    /// </summary>
+    public int LaneQueueLimit { get; init; } = 100;
+
+    /// <summary>
+    /// How long a command waits in its auction's lane before it gives up with <see cref="CommandError.Busy"/>. A
+    /// backstop: behind the API, its 5 s deadline on every engine call ends a long wait first.
+    /// </summary>
+    public TimeSpan LaneWaitTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
     /// <summary>How often the close worker looks for auctions due to start or end.</summary>
     public TimeSpan SweepInterval { get; init; } = TimeSpan.FromSeconds(1);
 
@@ -112,6 +124,8 @@ public sealed record EngineOptions
     public bool IsValid() =>
         LockTimeout > TimeSpan.Zero
         && MaxAttempts >= 1
+        && LaneQueueLimit >= 0
+        && LaneWaitTimeout > TimeSpan.Zero
         && SweepInterval > TimeSpan.Zero
         && SweepBatchSize >= 1
         && KeyRetention > TimeSpan.Zero
