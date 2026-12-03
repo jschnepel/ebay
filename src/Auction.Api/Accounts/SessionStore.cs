@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Auction.Domain;
 using Npgsql;
 
@@ -38,15 +39,12 @@ internal sealed class SessionStore(NpgsqlDataSource dataSource, Caching.RedisJob
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var ended = new List<Guid>();
+        List<Guid> ended;
         await using (var revoke = new NpgsqlCommand(RevokeOthersSql, connection, transaction))
         {
             revoke.Parameters.Add(new NpgsqlParameter { Value = user.Value });
             await using var reader = await revoke.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                ended.Add(reader.GetGuid(0));
-            }
+            ended = await ReadSessionIdsAsync(reader, cancellationToken);
         }
 
         var session = Guid.CreateVersion7();
@@ -68,7 +66,15 @@ internal sealed class SessionStore(NpgsqlDataSource dataSource, Caching.RedisJob
         await using var command = dataSource.CreateCommand(RevokeAllSql);
         command.Parameters.Add(new NpgsqlParameter { Value = user.Value });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        var ended = new List<Guid>();
+        var ended = await ReadSessionIdsAsync(reader, cancellationToken);
+        await ForgetAsync(ended);
+        return ended;
+    }
+
+    // The ids a revoke returned, failing loudly past the cap rather than growing without bound.
+    private static async Task<List<Guid>> ReadSessionIdsAsync(NpgsqlDataReader reader, CancellationToken cancellationToken)
+    {
+        var ids = new List<Guid>();
         for (var row = 0; row <= MaxSessionsPerAccount && await reader.ReadAsync(cancellationToken); row++)
         {
             if (row == MaxSessionsPerAccount)
@@ -76,11 +82,11 @@ internal sealed class SessionStore(NpgsqlDataSource dataSource, Caching.RedisJob
                 throw new InvalidOperationException($"An account has more than {MaxSessionsPerAccount} live sessions.");
             }
 
-            ended.Add(reader.GetGuid(0));
+            ids.Add(reader.GetGuid(0));
         }
 
-        await ForgetAsync(ended);
-        return ended;
+        Debug.Assert(ids.Count <= MaxSessionsPerAccount, "The cap holds.");
+        return ids;
     }
 
     public async Task<bool> IsValidAsync(Guid session, UserId user, CancellationToken cancellationToken)

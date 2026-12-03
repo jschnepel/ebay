@@ -108,6 +108,9 @@ public sealed record EngineOptions
     /// <summary>How often the close worker deletes idempotency records past <see cref="KeyRetention"/>.</summary>
     public TimeSpan KeySweepInterval { get; init; } = TimeSpan.FromHours(1);
 
+    /// <summary>Idempotency records deleted per batch; a key-sweep pass runs at most 100 batches.</summary>
+    public int KeySweepBatchSize { get; init; } = 1_000;
+
     /// <summary>Open drafts per seller (UI-05).</summary>
     public int MaxOpenDrafts { get; init; } = 10;
 
@@ -128,6 +131,7 @@ public sealed record EngineOptions
         && LaneWaitTimeout > TimeSpan.Zero
         && SweepInterval > TimeSpan.Zero
         && SweepBatchSize >= 1
+        && KeySweepBatchSize >= 1
         && KeyRetention > TimeSpan.Zero
         && KeySweepInterval > TimeSpan.Zero
         && MaxOpenDrafts >= 1

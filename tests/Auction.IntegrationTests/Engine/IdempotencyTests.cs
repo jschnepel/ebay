@@ -151,7 +151,7 @@ public sealed class IdempotencyTests(MigratedDatabase db)
         var reused = await _engine.PlaceBidAsync(stale, id, new Money(2500), _ct);
         var replayed = await _engine.PlaceBidAsync(recent, id, new Money(1600), _ct);
 
-        Assert.True(swept >= 1);
+        Assert.True(swept.Total >= 1);
         Assert.Equal((CommandError.None, false), (reused.Error, reused.Replayed));
         Assert.True(replayed.Replayed);
     }

@@ -29,26 +29,31 @@ public sealed partial class CloseWorker(AuctionEngine engine, EngineOptions opti
             await SweepUntilCaughtUpAsync(stoppingToken);
             if (lastKeySweep is not { } last || Stopwatch.GetElapsedTime(last) >= options.KeySweepInterval)
             {
-                await SweepExpiredKeysAsync(stoppingToken);
-                lastKeySweep = Stopwatch.GetTimestamp();
+                // A capped pass sweeps again on the next tick, so a backlog can't outgrow the hourly pass.
+                var capped = await SweepExpiredKeysAsync(stoppingToken);
+                lastKeySweep = capped ? null : Stopwatch.GetTimestamp();
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task SweepExpiredKeysAsync(CancellationToken stoppingToken)
+    // Whether the pass stopped at its cap.
+    private async Task<bool> SweepExpiredKeysAsync(CancellationToken stoppingToken)
     {
         try
         {
-            var deleted = await engine.SweepExpiredKeysAsync(stoppingToken);
-            if (deleted > 0)
+            var pass = await engine.SweepExpiredKeysAsync(stoppingToken);
+            if (pass.Total > 0)
             {
-                LogKeysSwept(logger, deleted);
+                LogKeysSwept(logger, pass.Total, pass.Capped);
             }
+
+            return pass.Capped;
         }
         catch (NpgsqlException e)
         {
             LogKeySweepFailed(logger, e);
+            return false;
         }
     }
 
@@ -61,7 +66,7 @@ public sealed partial class CloseWorker(AuctionEngine engine, EngineOptions opti
                 async ct => await engine.AdvanceDueAuctionsAsync(ct), options.SweepBatchSize, MaxBatchesPerPass, stoppingToken);
             if (pass.Total > 0)
             {
-                LogAdvanced(logger, (int)pass.Total);
+                LogAdvanced(logger, pass.Total, pass.Capped);
             }
         }
         catch (NpgsqlException e)
@@ -71,14 +76,14 @@ public sealed partial class CloseWorker(AuctionEngine engine, EngineOptions opti
         }
     }
 
-    [LoggerMessage(1, LogLevel.Information, "Advanced {Count} due auctions")]
-    private static partial void LogAdvanced(ILogger logger, int count);
+    [LoggerMessage(1, LogLevel.Information, "Advanced {Count} due auctions (pass capped: {Capped})")]
+    private static partial void LogAdvanced(ILogger logger, long count, bool capped);
 
     [LoggerMessage(2, LogLevel.Warning, "Sweep for due auctions failed; retrying on the next tick")]
     private static partial void LogSweepFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(3, LogLevel.Information, "Deleted {Count} expired idempotency records")]
-    private static partial void LogKeysSwept(ILogger logger, int count);
+    [LoggerMessage(3, LogLevel.Information, "Deleted {Count} expired idempotency records (pass capped: {Capped})")]
+    private static partial void LogKeysSwept(ILogger logger, long count, bool capped);
 
     [LoggerMessage(4, LogLevel.Warning, "Sweep for expired idempotency records failed; retrying on the next tick")]
     private static partial void LogKeySweepFailed(ILogger logger, Exception exception);

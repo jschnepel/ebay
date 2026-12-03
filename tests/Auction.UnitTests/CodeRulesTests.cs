@@ -51,6 +51,15 @@ public sealed class CodeRulesTests
         Assert.True(unjustified.Count == 0, $"A suppression needs a `//` reason on its line or the line above:\n{string.Join('\n', unjustified)}");
     }
 
+    [Fact]
+    public void The_scan_covers_hand_written_files_that_mention_generated_code()
+    {
+        var files = SourceScan.SourceFiles();
+
+        Assert.Contains(files, path => path.EndsWith("SourceScan.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(files, path => path.EndsWith("ModelSnapshot.cs", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("// while (true)")]
     [InlineData("/* unsafe */ var x = 1;")]

@@ -16,7 +16,6 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
     private const string UniqueViolation = "23505";
     private const string ForeignKeyViolation = "23503";
     private const string SweptImage = "fk_auction_images_image_blobs_blob_id";
-    private const int KeySweepBatchSize = 1_000;
     private const int MaxBatchesPerPass = 100;
 
     public const int ReasonMaxLength = 500;
@@ -233,17 +232,19 @@ public sealed class AuctionEngine(NpgsqlDataSource dataSource, EngineOptions opt
 
     /// <summary>
     /// Deletes idempotency records older than <see cref="EngineOptions.KeyRetention"/>, in batches.
-    /// A key older than that is treated as new. Returns how many were deleted.
+    /// A key older than that is treated as new. Returns how many were deleted, and whether the pass stopped at
+    /// its cap with more possibly left.
     /// </summary>
-    public async Task<int> SweepExpiredKeysAsync(CancellationToken cancellationToken)
+    public async Task<DrainResult> SweepExpiredKeysAsync(CancellationToken cancellationToken)
     {
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         var pass = await Batches.DrainAsync(
-            async ct => await IdempotencyStore.SweepAsync(connection, options.KeyRetention, KeySweepBatchSize, ct),
-            KeySweepBatchSize,
+            async ct => await IdempotencyStore.SweepAsync(connection, options.KeyRetention, options.KeySweepBatchSize, ct),
+            options.KeySweepBatchSize,
             MaxBatchesPerPass,
             cancellationToken);
-        return (int)pass.Total;
+        Debug.Assert(pass.Total >= 0, "A pass deletes a non-negative number of records.");
+        return pass;
     }
 
     private Task<CommandOutcome> RunAsync(

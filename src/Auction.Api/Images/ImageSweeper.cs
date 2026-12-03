@@ -20,7 +20,11 @@ internal sealed partial class ImageSweeper(ImageStore store, ILogger<ImageSweepe
             try
             {
                 // Any deleted blob may mean a full batch with more behind it; a capped pass leaves the rest for the next tick.
-                _ = await Batches.DrainAsync(store.SweepAsync, fullBatch: 1, MaxBatchesPerPass, stoppingToken);
+                var pass = await Batches.DrainAsync(store.SweepAsync, fullBatch: 1, MaxBatchesPerPass, stoppingToken);
+                if (pass.Capped)
+                {
+                    LogSweepCapped(logger, pass.Total);
+                }
             }
             catch (Npgsql.NpgsqlException e)
             {
@@ -28,6 +32,9 @@ internal sealed partial class ImageSweeper(ImageStore store, ILogger<ImageSweepe
             }
         }
     }
+
+    [LoggerMessage(2, LogLevel.Warning, "The image sweep deleted {Count} blobs and stopped at its cap; the rest wait for the next interval")]
+    private static partial void LogSweepCapped(ILogger logger, long count);
 
     [LoggerMessage(1, LogLevel.Warning, "The image sweep failed; it tries again at the next interval")]
     private static partial void LogSweepFailed(ILogger logger, Exception exception);

@@ -128,12 +128,19 @@ internal sealed partial class OutboxRelay(
         {
             // A capped pass goes straight to the next one; otherwise wait for a NOTIFY or the poll interval.
             var pass = await Batches.DrainAsync(async ct => await PublishBatchAsync(ct), BatchSize, MaxBatchesPerPass, stoppingToken);
-            if (!pass.Capped)
+            if (pass.Capped)
+            {
+                LogRelayCapped(logger, pass.Total);
+            }
+            else
             {
                 await connection.WaitAsync(options.RelayPollInterval, stoppingToken);
             }
         }
     }
+
+    [LoggerMessage(2, LogLevel.Information, "The outbox relay published {Count} events in one capped pass; more are waiting")]
+    private static partial void LogRelayCapped(ILogger logger, long count);
 
     [LoggerMessage(1, LogLevel.Warning, "The outbox relay failed; it retries, and unpublished events stay queued")]
     private static partial void LogRelayFailed(ILogger logger, Exception exception);

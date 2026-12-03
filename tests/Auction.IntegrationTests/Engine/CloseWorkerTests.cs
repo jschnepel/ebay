@@ -206,6 +206,37 @@ public sealed class CloseWorkerTests(SweepDatabase sweep) : IClassFixture<SweepD
         Assert.Equal(0, await RecordsAsync(context));
     }
 
+    [Fact]
+    public async Task A_capped_key_sweep_runs_again_on_the_next_tick_instead_of_an_hour_later()
+    {
+        // One batch of one record per pass, 100 passes' worth plus two: the first pass is capped.
+        var engine = _db.CreateEngine(ShortAuctions with { KeySweepBatchSize = 1 });
+        var id = await ActiveAsync(engine, UserId.New(), Terms(await _db.NowAsync()));
+        var context = As(UserId.New());
+        await engine.PlaceBidAsync(context, id, new Money(1500), _ct);
+        await _db.ExecuteAsync(
+            MigratedDatabase.Migrator,
+            """
+            INSERT INTO idempotency_records
+            SELECT (jsonb_populate_record(r, jsonb_build_object('key', r.key || '-' || g))).*
+            FROM idempotency_records r, generate_series(1, 101) g
+            WHERE r.actor_id = $1
+            """,
+            context.Actor.Value);
+        await _db.ExecuteAsync(
+            MigratedDatabase.Migrator,
+            "UPDATE idempotency_records SET created_at = now() - interval '25 hours' WHERE actor_id = $1",
+            context.Actor.Value);
+        Assert.Equal(102, await RecordsAsync(context));
+        using var worker = new CloseWorker(
+            engine, ShortAuctions with { SweepInterval = TimeSpan.FromMilliseconds(200), KeySweepBatchSize = 1 }, NullLogger<CloseWorker>.Instance);
+
+        await worker.StartAsync(_ct);
+        await Poll.UntilAsync(() => RecordsAsync(context), left => left == 0, WorkerPolls, WorkerPollInterval, "a second key-sweep pass");
+
+        await worker.StopAsync(_ct);
+    }
+
     private Task<long> RecordsAsync(CommandContext context) =>
         _db.ScalarAsync<long>(MigratedDatabase.Verifier, "SELECT count(*) FROM idempotency_records WHERE actor_id = $1", context.Actor.Value);
 
