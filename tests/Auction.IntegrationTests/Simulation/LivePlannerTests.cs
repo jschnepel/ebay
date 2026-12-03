@@ -89,6 +89,17 @@ public sealed class LivePlannerTests
     }
 
     [Fact]
+    public void A_bidder_who_already_leads_never_bids_against_themselves()
+    {
+        var planner = new LivePlanner(new Random(7));
+
+        // A fixed-increment leader bidding again would only raise their own price; a proxy leader has nobody to answer.
+        Assert.Null(planner.NextBid(Auction(minimumNext: 3_000, increment: 100, bidEntry: "fixed_increment", youLead: true), valuation: 9_000));
+        Assert.Null(planner.NextBid(Auction(minimumNext: 3_000, increment: 100, bidEntry: "proxy", youLead: true), valuation: 9_000));
+        Assert.NotNull(planner.NextBid(Auction(minimumNext: 3_000, increment: 100, bidEntry: "fixed_increment"), valuation: 9_000));
+    }
+
+    [Fact]
     public void A_price_range_too_narrow_for_a_reserve_lists_without_one()
     {
         var planner = new LivePlanner(new Random(6));
@@ -118,6 +129,6 @@ public sealed class LivePlannerTests
         Assert.True(nearEnd * 4 < farFromEnd, $"near the end {nearEnd:F1} s, far from it {farFromEnd:F1} s");
     }
 
-    private static AuctionView Auction(long minimumNext, long increment, string bidEntry) =>
-        new(Guid.NewGuid(), "active", bidEntry, 1_000, increment, minimumNext, minimumNext - increment, DateTimeOffset.UtcNow.AddHours(1), 3);
+    private static AuctionView Auction(long minimumNext, long increment, string bidEntry, bool youLead = false) =>
+        new(Guid.NewGuid(), "active", bidEntry, 1_000, increment, minimumNext, minimumNext - increment, DateTimeOffset.UtcNow.AddHours(1), 3, youLead);
 }

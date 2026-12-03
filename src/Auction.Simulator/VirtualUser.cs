@@ -7,7 +7,7 @@ namespace Auction.Simulator;
 /// <summary>The API's answers the simulator reads.</summary>
 public sealed record AccountView(Guid Id, string DisplayName, string Kind);
 
-public sealed record AuctionView(Guid Id, string Status, string BidEntry, long OpeningPriceCents, long IncrementCents, long MinimumNextBidCents, long? CurrentPriceCents, DateTimeOffset EndsAt, long Version);
+public sealed record AuctionView(Guid Id, string Status, string BidEntry, long OpeningPriceCents, long IncrementCents, long MinimumNextBidCents, long? CurrentPriceCents, DateTimeOffset EndsAt, long Version, bool YouLead = false);
 
 public sealed record CommandView(Guid AuctionId, long? Version, bool? YouLead, bool Replayed);
 

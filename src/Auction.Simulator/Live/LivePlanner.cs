@@ -58,13 +58,14 @@ public sealed class LivePlanner(Random random)
     /// <summary>
     /// The next bid on an auction, never above the valuation: exactly the minimum for fixed-increment bidding;
     /// for proxy bidding a maximum somewhere between the minimum and the valuation. Null when the minimum
-    /// is already beyond what the bidder will pay.
+    /// is already beyond what the bidder will pay, or when the bidder already leads: a fixed-increment leader
+    /// bidding again would only raise their own price.
     /// </summary>
     public long? NextBid(AuctionView auction, long valuation)
     {
         ArgumentNullException.ThrowIfNull(auction);
         var minimum = auction.MinimumNextBidCents;
-        if (valuation < minimum)
+        if (auction.YouLead || valuation < minimum)
         {
             return null;
         }
