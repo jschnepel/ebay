@@ -16,6 +16,7 @@ public sealed class EventLogApiTests(MigratedDatabase db)
     [Fact]
     public async Task Every_category_appears_with_the_people_and_items_named()
     {
+        var since = Since();
         var api = await db.ApiAsync();
         var admin = await api.SignUpAsync("Log admin", role: "admin");
         var seller = await api.SignUpAsync("Log seller");
@@ -48,7 +49,7 @@ public sealed class EventLogApiTests(MigratedDatabase db)
             Assert.Equal(HttpStatusCode.NoContent, disable.StatusCode);
         }
 
-        var events = await AllAsync(admin.Http, "");
+        var events = await AllAsync(admin.Http, "", since);
 
         var signUp = Single(events, e => e.Type == "sign_up" && e.ActorId == seller.Id);
         Assert.Equal(("account", "info", "Log seller", seller.Email), (signUp.Category, signUp.Level, signUp.ActorName, signUp.ActorEmail));
@@ -97,6 +98,7 @@ public sealed class EventLogApiTests(MigratedDatabase db)
     [Fact]
     public async Task Category_search_and_user_filters_narrow_the_log()
     {
+        var since = Since();
         var api = await db.ApiAsync();
         var admin = await api.SignUpAsync("Filter admin", role: "admin");
         var sellerName = $"Filterseller {Guid.NewGuid():N}"[..20];
@@ -114,7 +116,7 @@ public sealed class EventLogApiTests(MigratedDatabase db)
             Assert.Equal(HttpStatusCode.Created, bid.StatusCode);
         }
 
-        var bids = await AllAsync(admin.Http, "&category=bid");
+        var bids = await AllAsync(admin.Http, "&category=bid", since);
         Assert.NotEmpty(bids);
         Assert.All(bids, e => Assert.Equal("bid", e.Category));
 
@@ -310,10 +312,15 @@ public sealed class EventLogApiTests(MigratedDatabase db)
 
     private static Event Single(IEnumerable<Event> events, Func<Event, bool> match) => Assert.Single(events, e => match(e));
 
-    // Every page of the last ten minutes, following the cursor; the test host's pages are small.
-    private static async Task<List<Event>> AllAsync(HttpClient admin, string filters)
+    // A few seconds before the test began: an unfiltered read then pages only through what ran alongside it, not
+    // everything the rest of the suite logged in the last ten minutes.
+    private static DateTimeOffset Since() => DateTimeOffset.UtcNow.AddSeconds(-5);
+
+    // Every page since the given time (the last ten minutes by default), following the cursor; the test host's pages are small.
+    private static async Task<List<Event>> AllAsync(HttpClient admin, string filters, DateTimeOffset? since = null)
     {
-        var from = Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O", CultureInfo.InvariantCulture));
+        var start = since ?? DateTimeOffset.UtcNow.AddMinutes(-10);
+        var from = Uri.EscapeDataString(start.ToString("O", CultureInfo.InvariantCulture));
         var events = new List<Event>();
         string? cursor = null;
         for (var pages = 0; pages < Poll.MaxPages; pages++)

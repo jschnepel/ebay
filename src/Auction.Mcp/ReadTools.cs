@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using ModelContextProtocol.Server;
 
@@ -12,6 +13,7 @@ namespace Auction.Mcp;
 internal sealed class ReadTools(AdminApi api)
 {
     private const string Admin = "/api/v1/admin";
+    private const string Categories = "account, admin, listing or bid; several comma-separated";
     private static readonly string Size = ToolArguments.PageSize.ToString(CultureInfo.InvariantCulture);
 
     [McpServerTool(Name = "get_health", ReadOnly = true, Destructive = false, OpenWorld = false)]
@@ -37,7 +39,10 @@ internal sealed class ReadTools(AdminApi api)
         [Description("nextCursor from the previous page")] string? cursor = null,
         CancellationToken cancellationToken = default) =>
         ToolText.Render(await api.GetAsync(
-            ToolArguments.Query($"{Admin}/auctions", ("pageSize", Size), ("q", query), ("status", status), ("cursor", cursor)), cancellationToken));
+            ToolArguments.Query(
+                $"{Admin}/auctions", ("pageSize", Size), ("q", query), ("status", ToolArguments.OneOf(status, "status", ToolArguments.AuctionStatuses)),
+                ("cursor", cursor)),
+            cancellationToken));
 
     [McpServerTool(Name = "get_auction", ReadOnly = true, Destructive = false, OpenWorld = false)]
     [Description("One auction's details with its 20 most recent bids. Needs the auction's id from search_auctions.")]
@@ -50,15 +55,18 @@ internal sealed class ReadTools(AdminApi api)
     }
 
     [McpServerTool(Name = "search_users", ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("Find user accounts by name, email or id, optionally by kind (user, admin, seeded, simulator) or state (active, disabled). Returns up to 20 and a nextCursor.")]
+    [Description("Find user accounts by name, email or id, optionally by kind (self_registered, visitor_admin, seeded, simulator, admin) or state (enabled, disabled). Returns up to 20 and a nextCursor.")]
     public async Task<string> SearchUsersAsync(
         [Description("Text to match, or an id")] string? query = null,
-        [Description("user, admin, seeded or simulator")] string? kind = null,
-        [Description("active or disabled")] string? state = null,
+        [Description("self_registered, visitor_admin, seeded, simulator or admin")] string? kind = null,
+        [Description("enabled or disabled")] string? state = null,
         [Description("nextCursor from the previous page")] string? cursor = null,
         CancellationToken cancellationToken = default) =>
         ToolText.Render(await api.GetAsync(
-            ToolArguments.Query($"{Admin}/users", ("pageSize", Size), ("q", query), ("kind", kind), ("state", state), ("cursor", cursor)), cancellationToken));
+            ToolArguments.Query(
+                $"{Admin}/users", ("pageSize", Size), ("q", query), ("kind", ToolArguments.OneOf(kind, "kind", ToolArguments.UserKinds)),
+                ("state", ToolArguments.OneOf(state, "state", ToolArguments.UserStates)), ("cursor", cursor)),
+            cancellationToken));
 
     [McpServerTool(Name = "get_user", ReadOnly = true, Destructive = false, OpenWorld = false)]
     [Description("One user's profile with their 20 most recent listings and bidding. Needs the user's id from search_users.")]
@@ -72,31 +80,38 @@ internal sealed class ReadTools(AdminApi api)
     }
 
     [McpServerTool(Name = "get_audit_log", ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("The 20 most recent admin actions (who, what, target, reason), optionally only those matching an admin, target id or text.")]
-    public async Task<string> GetAuditLogAsync([Description("Text, admin id or target id to match")] string? query = null, CancellationToken cancellationToken = default) =>
-        ToolText.Render(await api.GetAsync(ToolArguments.Query($"{Admin}/audit", ("pageSize", Size), ("q", query)), cancellationToken));
+    [Description("The 20 most recent admin actions (who, what, target, reason), optionally only those matching an admin, target id or text. Returns a nextCursor for older ones.")]
+    public async Task<string> GetAuditLogAsync(
+        [Description("Text, admin id or target id to match")] string? query = null,
+        [Description("nextCursor from the previous page")] string? cursor = null,
+        CancellationToken cancellationToken = default) =>
+        ToolText.Render(await api.GetAsync(ToolArguments.Query($"{Admin}/audit", ("pageSize", Size), ("q", query), ("cursor", cursor)), cancellationToken));
 
     [McpServerTool(Name = "search_events", ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("The 20 most recent log events in a time window (UTC, ISO 8601), optionally by category, text or user id.")]
+    [Description("The 20 most recent log events in a time window (UTC, ISO 8601; the last hour by default), optionally by category, text or user id. Returns a nextCursor for older ones.")]
+    // Each parameter is a tool argument the model fills in by name; the SDK builds the tool's schema from them.
+    [SuppressMessage("Major Code Smell", "S107:Methods should not have too many parameters", Justification = "Tool arguments")]
     public async Task<string> SearchEventsAsync(
         [Description("Window start, UTC ISO 8601")] string? fromUtc = null,
         [Description("Window end, UTC ISO 8601")] string? toUtc = null,
-        [Description("Event category")] string? category = null,
+        [Description(Categories)] string? category = null,
         [Description("Text to match")] string? query = null,
         [Description("A user's id (a GUID)")] string? userId = null,
+        [Description("nextCursor from the previous page")] string? cursor = null,
         CancellationToken cancellationToken = default) =>
-        ToolText.Render(await api.GetAsync(EventPath("/events", new EventFilter(fromUtc, toUtc, category, query, userId), withPageSize: true), cancellationToken));
+        ToolText.Render(await api.GetAsync(
+            EventPath("/events", new EventFilter(fromUtc, toUtc, category, query, userId, cursor), withPageSize: true), cancellationToken));
 
     [McpServerTool(Name = "get_event_histogram", ReadOnly = true, Destructive = false, OpenWorld = false)]
     [Description("Event counts over time for the same filters as search_events: use it to spot spikes before reading events.")]
     public async Task<string> GetEventHistogramAsync(
         [Description("Window start, UTC ISO 8601")] string? fromUtc = null,
         [Description("Window end, UTC ISO 8601")] string? toUtc = null,
-        [Description("Event category")] string? category = null,
+        [Description(Categories)] string? category = null,
         [Description("Text to match")] string? query = null,
         [Description("A user's id (a GUID)")] string? userId = null,
         CancellationToken cancellationToken = default) =>
-        ToolText.Render(await api.GetAsync(EventPath("/events/histogram", new EventFilter(fromUtc, toUtc, category, query, userId), withPageSize: false), cancellationToken));
+        ToolText.Render(await api.GetAsync(EventPath("/events/histogram", new EventFilter(fromUtc, toUtc, category, query, userId, Cursor: null), withPageSize: false), cancellationToken));
 
     [McpServerTool(Name = "get_simulator", ReadOnly = true, Destructive = false, OpenWorld = false)]
     [Description("The load simulator: whether it is available, its profiles, the current run and whether live simulation is paused.")]
@@ -113,8 +128,8 @@ internal sealed class ReadTools(AdminApi api)
         var user = string.IsNullOrWhiteSpace(filter.UserId) ? null : ToolArguments.Id(filter.UserId, "userId").ToString();
         return ToolArguments.Query(
             Admin + route, ("pageSize", withPageSize ? Size : null), ("from", filter.FromUtc), ("to", filter.ToUtc),
-            ("category", filter.Category), ("q", filter.Query), ("user", user));
+            ("category", filter.Category), ("q", filter.Query), ("user", user), ("cursor", filter.Cursor));
     }
 
-    private sealed record EventFilter(string? FromUtc, string? ToUtc, string? Category, string? Query, string? UserId);
+    private sealed record EventFilter(string? FromUtc, string? ToUtc, string? Category, string? Query, string? UserId, string? Cursor);
 }

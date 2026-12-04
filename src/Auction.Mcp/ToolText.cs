@@ -9,7 +9,7 @@ namespace Auction.Mcp;
 /// <summary>
 /// Tool results as compact JSON a small model reads well (ADR-0006): every <c>…Cents</c> number gains a sibling with
 /// its dollar text, nesting past <see cref="MaxDepth"/> becomes "…", and text past <see cref="MaxCharacters"/> is cut
-/// with a marker. The walk uses an explicit stack, not recursion (ADR-0007 rule 1).
+/// with a marker, after a page's <c>nextCursor</c>, which is written first. The walk uses an explicit stack, not recursion (ADR-0007 rule 1).
 /// </summary>
 internal static class ToolText
 {
@@ -18,6 +18,7 @@ internal static class ToolText
     public const string TruncatedMarker = "…[truncated: ask for fewer items or a narrower filter]";
 
     private const string CentsSuffix = "Cents";
+    private const string CursorName = "nextCursor";
 
     // Far beyond any 20-item page; a walk that reaches it is cut like an over-long text.
     private const int MaxSteps = 200_000;
@@ -89,8 +90,9 @@ internal static class ToolText
         {
             writer.WriteStartObject();
             work.Push(Step.End(StepKind.EndObject));
-            // Pushed last-first so they pop in document order, each followed by its dollar sibling.
-            foreach (var property in element.EnumerateObject().Reverse())
+            // Pushed last-first so they pop in document order, each followed by its dollar sibling, except that a
+            // page's cursor goes first: a page cut short must still say where the rest starts.
+            foreach (var property in element.EnumerateObject().OrderBy(p => p.NameEquals(CursorName) ? 0 : 1).Reverse())
             {
                 if (IsCents(property))
                 {

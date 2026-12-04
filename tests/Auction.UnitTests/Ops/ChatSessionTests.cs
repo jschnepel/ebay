@@ -90,5 +90,47 @@ public sealed class ChatSessionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.AskAsync("Anyone there?", cancel.Token));
     }
 
+    [Fact]
+    public async Task A_model_that_fails_gets_a_plain_answer_and_the_session_goes_on()
+    {
+        var model = new ScriptedChatClient { Failure = new HttpRequestException("Connection refused") };
+        var session = new ChatSession(model, [], new ChatLimits(), TextWriter.Null);
+
+        var answer = await session.AskAsync("Anyone there?", Ct);
+        model.Failure = null;
+        _ = await session.AskAsync("And now?", Ct);
+
+        Assert.Equal("The model or its tools failed: Connection refused", answer);
+        Assert.DoesNotContain(model.Requests[^1], m => m.Text == "Anyone there?");
+    }
+
+    [Fact]
+    public async Task Time_spent_confirming_does_not_count_against_the_answer_wait()
+    {
+        var clock = new AnswerClock(TimeProvider.System);
+        var confirmSlowly = AIFunctionFactory.Create(
+            async () =>
+            {
+                clock.Hold();
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(400), Ct);
+                }
+                finally
+                {
+                    clock.Release();
+                }
+
+                return "Done.";
+            },
+            "suspend_auction");
+        var model = new ScriptedChatClient().ThenCall("suspend_auction").ThenSay("Suspended.");
+        var session = new ChatSession(model, [confirmSlowly], new ChatLimits(AnswerWait: TimeSpan.FromMilliseconds(150)), TextWriter.Null, clock);
+
+        var answer = await session.AskAsync("Suspend it.", Ct);
+
+        Assert.Equal("Suspended.", answer);
+    }
+
     private static AIFunction Tool(string name) => AIFunctionFactory.Create(() => "{}", name);
 }

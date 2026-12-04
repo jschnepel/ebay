@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -67,19 +68,30 @@ internal sealed class WriteTools(AdminApi api, ILogger<WriteTools> logger)
     public Task<string> ResetDemoAsync(McpServer server, CancellationToken cancellationToken) =>
         ActAsync(server, Confirmation.Prompt("Reset", "the demo", null), HttpMethod.Post, $"{Admin}/demo/reset", null, cancellationToken);
 
-    private Task<string> AuctionAsync(McpServer server, string verb, string action, string auctionId, string reason, CancellationToken cancellationToken)
+    // The operator approves what they can recognise, so the prompt names the auction or user, read just before asking;
+    // an unknown id is the API's not_found and nobody is asked.
+    private async Task<string> AuctionAsync(McpServer server, string verb, string action, string auctionId, string reason, CancellationToken cancellationToken)
     {
         var id = ToolArguments.Id(auctionId, "auctionId");
         var why = Confirmation.Reason(reason);
-        return ActAsync(server, Confirmation.Prompt(action, id.ToString(), why), HttpMethod.Post, $"{Admin}/auctions/{id}/{verb}", new { reason = why }, cancellationToken);
+        var auction = await api.GetAsync($"/api/v1/auctions/{id}", cancellationToken);
+        var target = $"'{Text(auction, "title")}' ({Text(auction, "status")}, id {id})";
+        return await ActAsync(server, Confirmation.Prompt(action, target, why), HttpMethod.Post, $"{Admin}/auctions/{id}/{verb}", new { reason = why }, cancellationToken);
     }
 
-    private Task<string> UserAsync(McpServer server, string verb, string action, string userId, string reason, CancellationToken cancellationToken)
+    private async Task<string> UserAsync(McpServer server, string verb, string action, string userId, string reason, CancellationToken cancellationToken)
     {
         var id = ToolArguments.Id(userId, "userId");
         var why = Confirmation.Reason(reason);
-        return ActAsync(server, Confirmation.Prompt(action, id.ToString(), why), HttpMethod.Post, $"{Admin}/users/{id}/{verb}", new { reason = why }, cancellationToken);
+        var user = await api.GetAsync($"{Admin}/users/{id}", cancellationToken);
+        var target = $"'{Text(user, "displayName")}' <{Text(user, "email")}> (id {id})";
+        return await ActAsync(server, Confirmation.Prompt(action, target, why), HttpMethod.Post, $"{Admin}/users/{id}/{verb}", new { reason = why }, cancellationToken);
     }
+
+    private static string Text(JsonElement json, string property) =>
+        json.ValueKind == JsonValueKind.Object && json.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? "?"
+            : "?";
 
     private async Task<string> ActAsync(McpServer server, string prompt, HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {

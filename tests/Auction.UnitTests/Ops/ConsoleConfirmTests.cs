@@ -17,7 +17,7 @@ public sealed class ConsoleConfirmTests
     public async Task Only_y_or_yes_accepts(string typed, bool accepted)
     {
         var output = new StringWriter();
-        var confirm = new ConsoleConfirm(new StringReader(typed + "\n"), output);
+        var confirm = new ConsoleConfirm(new StringReader(typed + "\n"), output, new AnswerClock(TimeProvider.System));
 
         var result = await confirm.AnswerAsync(new ElicitRequestParams { Message = "Reset the demo?" }, TestContext.Current.CancellationToken);
 
@@ -29,10 +29,32 @@ public sealed class ConsoleConfirmTests
     [Fact]
     public async Task The_end_of_input_declines()
     {
-        var confirm = new ConsoleConfirm(new StringReader(""), TextWriter.Null);
+        var confirm = new ConsoleConfirm(new StringReader(""), TextWriter.Null, new AnswerClock(TimeProvider.System));
 
         var result = await confirm.AnswerAsync(new ElicitRequestParams { Message = "Reset the demo?" }, TestContext.Current.CancellationToken);
 
         Assert.Equal("decline", result.Action);
+    }
+
+    [Fact]
+    public async Task The_answer_wait_is_held_while_the_operator_decides()
+    {
+        var clock = new AnswerClock(TimeProvider.System);
+        using var wait = clock.Start(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        var confirm = new ConsoleConfirm(new SlowReader("y", TimeSpan.FromMilliseconds(400)), TextWriter.Null, clock);
+
+        var result = await confirm.AnswerAsync(new ElicitRequestParams { Message = "Reset the demo?" }, TestContext.Current.CancellationToken);
+
+        Assert.Equal("accept", result.Action);
+        Assert.False(wait.IsCancellationRequested);
+    }
+
+    private sealed class SlowReader(string line, TimeSpan delay) : TextReader
+    {
+        public override async ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(delay, cancellationToken);
+            return line;
+        }
     }
 }

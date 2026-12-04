@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
+using ModelContextProtocol;
+using OllamaSharp.Models.Exceptions;
 
 namespace Auction.Ops;
 
@@ -15,10 +17,12 @@ internal sealed class ChatSession
     private readonly ChatOptions options;
     private readonly ChatLimits limits;
     private readonly TextWriter output;
+    private readonly AnswerClock clock;
     private readonly List<ChatMessage> history = [new(ChatRole.System, SystemPrompt.Text)];
 
-    public ChatSession(IChatClient model, IReadOnlyList<AITool> tools, ChatLimits limits, TextWriter output)
+    public ChatSession(IChatClient model, IReadOnlyList<AITool> tools, ChatLimits limits, TextWriter output, AnswerClock? clock = null)
     {
+        this.clock = clock ?? new AnswerClock(TimeProvider.System);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(tools);
         this.limits = limits ?? throw new ArgumentNullException(nameof(limits));
@@ -44,8 +48,7 @@ internal sealed class ChatSession
 
         history.Add(new ChatMessage(ChatRole.User, question));
         Trim();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(limits.Wait);
+        using var timeout = clock.Start(limits.Wait, cancellationToken);
         try
         {
             var response = await client.GetResponseAsync(history, options, timeout.Token);
@@ -58,8 +61,15 @@ internal sealed class ChatSession
             history.RemoveAt(history.Count - 1);
             return $"The model did not answer within {limits.Wait.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s.";
         }
+        catch (Exception e) when (e is HttpRequestException or IOException or McpException or OllamaException)
+        {
+            // Ollama down or restarting, or the MCP server gone: the operator reads why and can ask again.
+            history.RemoveAt(history.Count - 1);
+            return $"The model or its tools failed: {e.Message}";
+        }
         finally
         {
+            clock.Stop();
             Trim();
         }
     }

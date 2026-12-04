@@ -19,6 +19,7 @@ public sealed class WriteToolsTests(MigratedDatabase db)
     ];
 
     private const string Reason = "duplicate listing";
+    private const string Title = "Vintage Leica M3";
 
     [Fact]
     public async Task The_tool_list_is_exactly_the_ADR_list_with_writes_marked_destructive()
@@ -100,10 +101,47 @@ public sealed class WriteToolsTests(MigratedDatabase db)
         var (isError, text) = await SuspendAsync(mcp, auctionId);
 
         Assert.False(isError, text);
-        Assert.Equal([$"Suspend auction {auctionId}? Reason: {Reason}"], asked);
+        Assert.Equal([$"Suspend auction '{Title}' (active, id {auctionId})? Reason: {Reason}"], asked);
         Assert.Equal("suspended", await StatusAsync(mcp, auctionId), StringComparer.OrdinalIgnoreCase);
         var audit = (await AuditAsync(mcp, auctionId)).Single();
         Assert.Equal(Reason, audit.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task Disabling_a_user_names_them_in_the_confirmation()
+    {
+        var api = await db.ApiAsync();
+        var user = await api.SignUpAsync(displayName: "Pat Seller");
+        var asked = new List<string>();
+        await using var mcp = await McpHarness.StartAsync(db, api, (request, _) =>
+        {
+            asked.Add(request!.Message);
+            return ValueTask.FromResult(new ElicitResult { Action = "decline" });
+        });
+
+        var (_, text) = await mcp.CallAsync("disable_user", new Dictionary<string, object?> { ["userId"] = user.Id.ToString(), ["reason"] = Reason });
+
+        Assert.StartsWith("Not done", text, StringComparison.Ordinal);
+        Assert.Equal([$"Disable user 'Pat Seller' <{user.Email}> (id {user.Id})? Reason: {Reason}"], asked);
+    }
+
+    [Theory]
+    [InlineData("suspend_auction", "auctionId")]
+    [InlineData("disable_user", "userId")]
+    public async Task An_unknown_target_is_not_found_before_asking(string tool, string argument)
+    {
+        var asks = 0;
+        await using var mcp = await McpHarness.StartAsync(db, await db.ApiAsync(), (_, _) =>
+        {
+            asks++;
+            return ValueTask.FromResult(Accept(confirm: true));
+        });
+
+        var (isError, text) = await mcp.CallAsync(tool, new Dictionary<string, object?> { [argument] = Guid.NewGuid().ToString(), ["reason"] = Reason });
+
+        Assert.True(isError);
+        Assert.Contains($"'{tool}': not_found:", text, StringComparison.Ordinal);
+        Assert.Equal(0, asks);
     }
 
     [Fact]
@@ -161,7 +199,7 @@ public sealed class WriteToolsTests(MigratedDatabase db)
     {
         var api = await db.ApiAsync();
         var seller = await api.SignUpAsync();
-        return (api, await seller.PublishedAsync());
+        return (api, await seller.PublishedAsync(ApiCalls.Terms(title: Title)));
     }
 
     private static Task<(bool IsError, string Text)> SuspendAsync(McpSession mcp, Guid auctionId) =>

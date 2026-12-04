@@ -19,7 +19,7 @@ public sealed class ToolTextTests
     {
         var text = ToolText.Render(Parse("""{ "items": [ { "bids": [ { "amountCents": 500 } ] } ], "nextCursor": "abc" }"""));
 
-        Assert.Equal("""{"items":[{"bids":[{"amountCents":500,"amount":"$5.00"}]}],"nextCursor":"abc"}""", text);
+        Assert.Equal("""{"nextCursor":"abc","items":[{"bids":[{"amountCents":500,"amount":"$5.00"}]}]}""", text);
     }
 
     [Fact]
@@ -31,6 +31,17 @@ public sealed class ToolTextTests
 
         Assert.EndsWith(ToolText.TruncatedMarker, text, StringComparison.Ordinal);
         Assert.True(text.Length <= ToolText.MaxCharacters + ToolText.TruncatedMarker.Length);
+    }
+
+    [Fact]
+    public void A_page_cut_short_still_carries_its_next_cursor()
+    {
+        var items = string.Join(',', Enumerable.Range(0, 2_000).Select(i => $"{{\"id\":{i}}}"));
+
+        var text = ToolText.Render(Parse($"{{\"items\":[{items}],\"nextCursor\":\"abc\"}}"));
+
+        Assert.StartsWith("""{"nextCursor":"abc","items":[""", text, StringComparison.Ordinal);
+        Assert.EndsWith(ToolText.TruncatedMarker, text, StringComparison.Ordinal);
     }
 
     [Fact]

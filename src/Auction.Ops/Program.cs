@@ -38,7 +38,8 @@ foreach (var name in OpsSettings.ServerVariables)
     server[name] = Environment.GetEnvironmentVariable(name);
 }
 
-var confirm = new ConsoleConfirm(Console.In, Console.Out);
+var clock = new AnswerClock(TimeProvider.System);
+var confirm = new ConsoleConfirm(Console.In, Console.Out, clock);
 var transport = new StdioClientTransport(new StdioClientTransportOptions
 {
     Name = "auction-mcp",
@@ -52,7 +53,7 @@ await using var mcp = await McpClient.CreateAsync(
 var tools = await mcp.ListToolsAsync(cancellationToken: stop.Token);
 
 using var model = new OllamaApiClient(settings.OllamaUrl, settings.Model);
-var session = new ChatSession(model, [.. tools], new ChatLimits(), Console.Out);
+var session = new ChatSession(model, [.. tools], new ChatLimits(), Console.Out, clock);
 await Console.Out.WriteLineAsync($"Operator console: {tools.Count} tools, model {settings.Model}. Ask a question; an empty line or 'exit' quits.");
 
 for (var turn = 0; turn < MaxTurns && !stop.IsCancellationRequested; turn++)

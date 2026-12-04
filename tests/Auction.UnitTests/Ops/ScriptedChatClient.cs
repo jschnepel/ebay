@@ -18,6 +18,9 @@ internal sealed class ScriptedChatClient : IChatClient
 
     public bool Stall { get; init; }
 
+    /// <summary>When set, every request throws it, as a model that is down would.</summary>
+    public Exception? Failure { get; set; }
+
     public ScriptedChatClient ThenCall(string tool, IDictionary<string, object?>? arguments = null)
     {
         script.Enqueue(new ChatResponse(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"call-{script.Count}", tool, arguments)])));
@@ -33,6 +36,12 @@ internal sealed class ScriptedChatClient : IChatClient
     public async Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> messages, ChatOptions? options = null, CancellationToken cancellationToken = default)
     {
         requests.Add([.. messages]);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Failure is { } failure)
+        {
+            throw failure;
+        }
+
         if (Stall)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
