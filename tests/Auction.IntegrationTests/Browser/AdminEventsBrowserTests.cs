@@ -71,6 +71,34 @@ public sealed partial class AdminEventsBrowserTests(MigratedDatabase db, Browser
     }
 
     [Fact]
+    public async Task Text_typed_in_the_search_box_survives_a_category_change_that_arrives_after_it()
+    {
+        Assert.SkipWhen(Environment.GetEnvironmentVariable(Browsers.BaseUrlVariable) is { Length: > 0 }, "The account is made through the in-process API.");
+
+        var token = $"Typed{Guid.NewGuid():N}"[..13];
+        await (await db.ApiAsync()).SignUpAsync($"{token} one");
+        var admin = await browsers.NewPageAsync(await Browsers.SiteAsync(db));
+        await admin.SignUpAsync("Typing admin", role: "Admin");
+        await admin.GotoAsync("/admin/events");
+        await Assertions.Expect(admin.GetByTestId("event-row").First).ToBeVisibleAsync();
+        var search = admin.GetByLabel("Search people, items, ids or actions");
+
+        // A category click changes the address; the page can pick that up after the admin has already started typing.
+        await search.FillAsync(token);
+        await admin.EvaluateAsync("() => Blazor.navigateTo(new URL('admin/events?category=account', document.baseURI).href, { replaceHistoryEntry: true })");
+        await Assertions.Expect(admin.GetByRole(AriaRole.Group, new() { Name = "Categories" }).GetByRole(AriaRole.Button, new() { Name = "Accounts" }))
+            .ToHaveAttributeAsync("aria-pressed", "true");
+
+        await Assertions.Expect(search).ToHaveValueAsync(token);
+
+        // Until Search is pressed, the list is the one the address asks for.
+        await Assertions.Expect(admin.GetByTestId("event-row").Filter(new() { HasText = "Typing admin created an account" })).ToHaveCountAsync(1);
+        await admin.GetByRole(AriaRole.Button, new() { Name = "Search" }).ClickAsync();
+        await Assertions.Expect(admin.GetByTestId("event-row")).ToHaveCountAsync(1);
+        await Assertions.Expect(admin.GetByTestId("event-row")).ToContainTextAsync($"{token} one created an account");
+    }
+
+    [Fact]
     public async Task Live_mode_adds_a_new_event_without_a_reload_and_polls_once_however_often_it_is_toggled()
     {
         Assert.SkipWhen(Environment.GetEnvironmentVariable(Browsers.BaseUrlVariable) is { Length: > 0 }, "The new account is made through the in-process API.");
