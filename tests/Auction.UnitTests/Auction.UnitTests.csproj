@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Auction.Domain\Auction.Domain.csproj" />
     <ProjectReference Include="..\..\src\Auction.Mcp\Auction.Mcp.csproj" />
+    <ProjectReference Include="..\..\src\Auction.Ops\Auction.Ops.csproj" />
     <!-- The client's plain classes (version gate, formatting); no browser needed. -->
     <ProjectReference Include="..\..\src\Auction.Web\Auction.Web.csproj" />
     <ProjectReference Include="..\Auction.ReferenceModel\Auction.ReferenceModel.csproj" />
