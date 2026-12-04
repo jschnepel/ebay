@@ -67,6 +67,7 @@ internal static class AdminEndpoints
         admin.MapGet("/audit", AuditAsync).Produces<Page<AuditEntry>>().ProducesProblem(StatusCodes.Status400BadRequest);
         admin.MapGet("/events", EventsAsync).Produces<Page<LogEvent>>().ProducesProblem(StatusCodes.Status400BadRequest);
         admin.MapGet("/events/histogram", HistogramAsync).Produces<EventHistogram>().ProducesProblem(StatusCodes.Status400BadRequest);
+        admin.MapAssistant();
         admin.MapGet("/simulator", async (SimulatorControl simulator, CancellationToken cancellationToken) =>
             TypedResults.Ok(await simulator.ViewAsync(cancellationToken))).Produces<SimulatorView>();
         admin.MapPost("/simulator/runs", (SimulatorStartRequest body, SimulatorControl simulator, HttpContext http) => simulator.StartAsync(body, http))

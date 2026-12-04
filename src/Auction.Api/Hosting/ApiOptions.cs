@@ -69,6 +69,21 @@ public sealed class ApiOptions
     public string SimulatorToken { get; init; } = "";
 
     /// <summary>
+    /// The admin assistant's service on the internal network (ADR-0008). The assistant is offered only when this and
+    /// <see cref="AssistantToken"/> are both set; otherwise its routes answer 404 like any hidden admin route.
+    /// </summary>
+    public Uri? AssistantAddress { get; init; }
+
+    /// <summary>The bearer token the assistant service requires.</summary>
+    public string AssistantToken { get; init; } = "";
+
+    /// <summary>Who may ask: <c>admins</c> for every admin, visitor admins included; anything else for staff admins only.</summary>
+    public string AssistantAccess { get; init; } = "staff";
+
+    /// <summary>The questions one admin may ask the assistant in an hour.</summary>
+    public int AssistantQuestionsPerHour { get; init; } = 30;
+
+    /// <summary>
     /// Where the key ring that protects session cookies and antiforgery tokens is kept: an absolute path on
     /// a volume that outlives the container, so a redeployed API still accepts the cookies it issued. Empty
     /// keeps the keys only for the life of the process.
@@ -85,6 +100,8 @@ public sealed class ApiOptions
         && RateLimits.IsValid()
         && EndingSoonWindow > TimeSpan.Zero
         && (SimulatorAddress is null || (SimulatorAddress.IsAbsoluteUri && SimulatorToken.Length > 0))
+        && (AssistantAddress is null || AssistantAddress.IsAbsoluteUri)
+        && AssistantQuestionsPerHour > 0
         && HostingIsValid();
 
     /// <summary>The settings that depend on where the API is deployed: its path, its proxies and its key ring.</summary>

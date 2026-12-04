@@ -67,6 +67,7 @@ internal static class ApiHosting
         builder.Services.AddSingleton<AdminUserReader>();
         builder.Services.AddSingleton<RedisHealth>();
         builder.Services.AddHttpClient<SimulatorControl>(SimulatorControl.Configure);
+        builder.Services.AddHttpClient<AssistantRelay>(AssistantRelay.Configure);
         builder.Services.AddSingleton<DemoResets>();
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<Presence>();
