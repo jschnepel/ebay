@@ -29,6 +29,9 @@ var server = new Dictionary<string, string?>
 {
     // The server's own informational logs would interleave with the chat; warnings and errors still show.
     ["Logging__LogLevel__Default"] = "Warning",
+
+    // The SDK logs every failed tool call with a stack trace; the model already reports the failure in its answer.
+    ["Logging__LogLevel__ModelContextProtocol"] = "Critical",
 };
 foreach (var name in OpsSettings.ServerVariables)
 {

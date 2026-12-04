@@ -136,7 +136,7 @@ jobs:
       - name: Build the images
         shell: bash
         run: |
-          for image in api engine migrator simulator; do
+          for image in api engine migrator simulator ops; do
             project=$(echo "$image" | sed 's/^./\U&/')
             docker build -q -f "src/Auction.$project/Dockerfile" -t "auction-$image:ci" .
           done
@@ -173,6 +173,15 @@ jobs:
         with:
           scan-type: image
           image-ref: auction-simulator:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Image scan, ops (Trivy; fails on a critical vulnerability that has a fix)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: auction-ops:ci
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"

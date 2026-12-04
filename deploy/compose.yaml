@@ -234,6 +234,66 @@ services:
           cpus: "1.0"
           memory: 512m
 
+  # The operator console (ADR-0006), off unless the "ops" profile is on: a local model on Ollama that answers
+  # through the operations MCP server, signed in as operator@auction.test (set OPERATOR_PASSWORD; ./run.sh does).
+  # The first run downloads the 2.5 GB base model into the ollama-models volume:
+  #   docker compose -f deploy/compose.yaml --profile ops run --rm ops
+  ollama:
+    profiles: ["ops"]
+    image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+    # Internal network only: the console is its one client.
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 6g
+
+  # Builds auction-operator from deploy/ollama/Modelfile on the ollama service, after checking the base model's digest.
+  ollama-init:
+    profiles: ["ops"]
+    image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+    entrypoint: ["/bin/sh", "/modelfile/init.sh"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    volumes:
+      - ./ollama:/modelfile:ro
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+
+  ops:
+    profiles: ["ops"]
+    build:
+      context: ..
+      dockerfile: src/Auction.Ops/Dockerfile
+    stdin_open: true
+    tty: true
+    environment:
+      AUCTION_API_URL: http://api:8080
+      OLLAMA_URL: http://ollama:11434
+      # Optional here so the rest of the stack starts without it; the MCP server names it if missing.
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
+    depends_on:
+      api:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+    restart: "no"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512m
+
   redis:
     image: redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53
     ports:
@@ -257,3 +317,5 @@ volumes:
   api-keys:
   # The simulator's temporary directory, shared by the CLI and the control service so they share its run lock.
   simulator-lock:
+  # The ops console's local models (ADR-0006), kept so the 2.5 GB download happens once.
+  ollama-models:
