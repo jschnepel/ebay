@@ -1,5 +1,6 @@
 using System.Net;
 using System.Threading.Channels;
+using Auction.Api.Hosting;
 using Auction.IntegrationTests.Api;
 using Auction.IntegrationTests.Database;
 using Auction.IntegrationTests.Infrastructure;
@@ -16,6 +17,10 @@ public sealed class LiveHintTests(MigratedDatabase db)
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan StampPollInterval = TimeSpan.FromMilliseconds(50);
+
+    // Other tests start and dispose API hosts; when the host holding the relay lock goes, the next relay takes it on its
+    // retry and finds the event on its first poll, so a re-queued event may wait for both before the usual bound.
+    private static readonly TimeSpan RelayHandoverBound = new ApiOptions().RelayRetryDelay + new ApiOptions().RelayPollInterval + Bound;
 
     [Fact]
     public async Task A_bid_reaches_watchers_of_the_auction_and_of_the_directory_with_the_new_version_within_two_seconds()
@@ -89,7 +94,7 @@ public sealed class LiveHintTests(MigratedDatabase db)
         await db.ExecuteAsync(
             MigratedDatabase.Api, "UPDATE outbox_events SET published_at = NULL WHERE auction_id = $1 AND auction_version = $2", id, version);
 
-        Assert.Equal(version, (await watcher.NextForAsync(id, Bound, minimumVersion: version)).Version);
+        Assert.Equal(version, (await watcher.NextForAsync(id, RelayHandoverBound, minimumVersion: version)).Version);
 
         // The relay stamps an event just after sending it.
         var stamped = await Poll.UntilAsync(
