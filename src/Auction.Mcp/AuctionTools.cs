@@ -8,6 +8,6 @@ internal static class AuctionTools
     public static IMcpServerBuilder WithAuctionTools(this IMcpServerBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        return builder.WithTools<ReadTools>();
+        return builder.WithTools<ReadTools>().WithTools<WriteTools>();
     }
 }

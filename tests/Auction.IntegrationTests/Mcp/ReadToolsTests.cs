@@ -15,14 +15,14 @@ public sealed class ReadToolsTests(MigratedDatabase db)
     ];
 
     [Fact]
-    public async Task The_read_tools_are_exactly_the_ADR_reads_and_all_read_only()
+    public async Task Every_ADR_read_is_a_read_only_tool()
     {
         await using var mcp = await McpHarness.StartAsync(db, await db.ApiAsync());
 
         var tools = await mcp.Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(Reads.Order(), tools.Select(t => t.Name).Order());
-        Assert.All(tools, t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint, t.Name));
+        Assert.Subset(tools.Select(t => t.Name).ToHashSet(), Reads.ToHashSet());
+        Assert.All(tools.Where(t => Reads.Contains(t.Name)), t => Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint, t.Name));
     }
 
     [Fact]
