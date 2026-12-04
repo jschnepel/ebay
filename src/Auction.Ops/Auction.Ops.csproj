@@ -17,6 +17,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The admin assistant (ADR-0008) runs the MCP server in process with an admin's own session. -->
+    <ProjectReference Include="..\Auction.Mcp\Auction.Mcp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Auction.UnitTests" />
   </ItemGroup>
 

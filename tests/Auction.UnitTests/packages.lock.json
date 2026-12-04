@@ -621,6 +621,7 @@
       "auction.ops": {
         "type": "Project",
         "dependencies": {
+          "Auction.Mcp": "[1.0.0, )",
           "Microsoft.Extensions.AI": "[11.0.1, )",
           "ModelContextProtocol": "[2.4.0, )",
           "OllamaSharp": "[5.5.2, )"
