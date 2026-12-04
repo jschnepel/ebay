@@ -7,12 +7,15 @@ namespace Auction.Mcp;
 /// <summary>
 /// The server's only way into the system (ADR-0006): HTTP calls to the admin API as the operator account. It signs in
 /// on first use and once more when the session is lost, retries a 503 a bounded number of times with the same Idempotency-Key, and
-/// turns every refusal into an <see cref="AdminApiException"/> carrying the API's code.
+/// turns every refusal into an <see cref="AdminApiException"/> carrying the API's code. With a <see cref="DelegatedSession"/>
+/// (ADR-0008) it never signs in: every call carries that admin's session cookie, and a lost session is <c>session_expired</c>.
 /// </summary>
-internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLimits limits, TimeProvider time) : IDisposable
+internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLimits limits, TimeProvider time, DelegatedSession? delegated = null)
+    : IDisposable
 {
     public const string SignInPath = "/api/v1/account/sign-in";
     public const string SessionPath = "/api/v1/account/me";
+    public const string SessionCookie = "auction_session";
 
     private const string AdminPrefix = "/api/v1/admin";
 
@@ -44,6 +47,12 @@ internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLi
                 return await ReadAsync(response, cancellationToken);
             }
 
+            if (delegated is not null)
+            {
+                // The admin's own session: only they can renew it, by signing in again.
+                throw new AdminApiException(401, "session_expired", "The admin's session has ended; they need to sign in again.");
+            }
+
             signedIn = false;
         }
 
@@ -54,6 +63,11 @@ internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLi
 
     private async Task EnsureSignedInAsync(CancellationToken cancellationToken)
     {
+        if (delegated is not null)
+        {
+            return;
+        }
+
         await signInGate.WaitAsync(cancellationToken);
         try
         {
@@ -124,6 +138,11 @@ internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLi
         if (key is not null)
         {
             request.Headers.Add(KeyHeader, key);
+        }
+
+        if (delegated?.Cookie is { Length: > 0 } cookie)
+        {
+            request.Headers.Add("Cookie", $"{SessionCookie}={cookie}");
         }
 
         try
