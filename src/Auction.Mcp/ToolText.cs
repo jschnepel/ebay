@@ -124,7 +124,8 @@ internal static class ToolText
         && property.Value.TryGetInt64(out _);
 
     // As the site shows prices: "$12.34".
-    private static string Dollars(long cents) => "$" + (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
+    private static string Dollars(long cents) =>
+        "$" + (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture); // display-only: formatting, never arithmetic
 
     private enum StepKind
     {
