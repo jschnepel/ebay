@@ -85,6 +85,9 @@ public sealed class LiveHintTests(MigratedDatabase db)
         var version = (await api.Anonymous().GetJsonAsync($"/api/v1/auctions/{id}")).GetProperty("version").GetInt64();
         Assert.Equal(version, (await watcher.NextForAsync(id, Bound, minimumVersion: version)).Version);
 
+        // The relay sends a batch's hints before stamping the batch: unstamping before its stamp lands would be undone.
+        Assert.NotNull(await StampedAsync(id, version));
+
         // As if the relay had sent nothing and stopped before stamping it.
         await db.ExecuteAsync(
             MigratedDatabase.Api, "UPDATE outbox_events SET published_at = NULL WHERE auction_id = $1 AND auction_version = $2", id, version);
@@ -92,16 +95,18 @@ public sealed class LiveHintTests(MigratedDatabase db)
         Assert.Equal(version, (await watcher.NextForAsync(id, Bound, minimumVersion: version)).Version);
 
         // The relay stamps an event just after sending it.
-        var stamped = await Poll.UntilAsync(
+        Assert.NotNull(await StampedAsync(id, version));
+    }
+
+    // When the relay stamped the auction's event at this version, waiting for it within the bound.
+    private Task<DateTime?> StampedAsync(Guid id, long version) =>
+        Poll.UntilAsync(
             () => db.ScalarAsync<DateTime?>(
                 MigratedDatabase.Migrator, "SELECT published_at FROM outbox_events WHERE auction_id = $1 AND auction_version = $2", id, version),
             published => published is not null,
             Poll.AttemptsWithin(Bound, StampPollInterval),
             StampPollInterval,
             "the relay to stamp the event");
-
-        Assert.NotNull(stamped);
-    }
 
     [Theory]
     [InlineData("POST")]
