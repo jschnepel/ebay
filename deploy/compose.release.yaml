@@ -28,3 +28,22 @@ services:
   simulator-control:
     <<: *release
     image: ${IMAGE_REGISTRY:-ghcr.io/jschnepel}/auction-simulator:${IMAGE_TAG:?set IMAGE_TAG to the commit's image tag}
+
+  # The operator console (ADR-0006), in the ops profile like the services below: a deploy never starts it.
+  ops:
+    <<: *release
+    image: ${IMAGE_REGISTRY:-ghcr.io/jschnepel}/auction-ops:${IMAGE_TAG:?set IMAGE_TAG to the commit's image tag}
+
+  # Ollama with auction-operator already inside (deploy/ollama/publish.sh pushes it, tagged with the Modelfile's
+  # hash), so the host downloads nothing from Ollama's registry. The model lives in the image, not a volume.
+  ollama:
+    image: ${IMAGE_REGISTRY:-ghcr.io/jschnepel}/auction-ollama:modelfile-a163b84c0043
+    pull_policy: missing
+    volumes: !reset []
+
+  # With the model in the image there is nothing to build; this only checks it is there before the console starts.
+  ollama-init:
+    image: ${IMAGE_REGISTRY:-ghcr.io/jschnepel}/auction-ollama:modelfile-a163b84c0043
+    pull_policy: missing
+    entrypoint: ["ollama", "show", "auction-operator"]
+    volumes: !reset []

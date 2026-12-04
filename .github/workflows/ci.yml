@@ -217,7 +217,7 @@ jobs:
           path: sbom/
           retention-days: 30
 
-  # Delivery: on main, once every gate above has passed, the four images go to GHCR tagged with the commit,
+  # Delivery: on main, once every gate above has passed, the five images go to GHCR tagged with the commit,
   # each with a signed provenance attestation. The host pulls exactly these (deploy/deploy.sh); nothing
   # deploys from a pull request, and the host is never reached from here.
   publish:
@@ -232,7 +232,7 @@ jobs:
       attestations: write
     strategy:
       matrix:
-        image: [api, engine, migrator, simulator]
+        image: [api, engine, migrator, simulator, ops]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

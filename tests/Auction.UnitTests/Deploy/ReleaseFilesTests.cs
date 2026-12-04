@@ -1,0 +1,46 @@
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+
+namespace Auction.UnitTests.Deploy;
+
+/// <summary>
+/// The delivery files agree (ADR-0006): CI publishes exactly the images the host pulls, the operator console among
+/// them, and the release runs the model image built from the Modelfile in this commit.
+/// </summary>
+public sealed partial class ReleaseFilesTests
+{
+    [Fact]
+    public void Ci_publishes_exactly_the_images_the_host_pulls_including_the_console()
+    {
+        var published = Names(PublishMatrix().Match(Read(".github/workflows/ci.yml")).Groups[1].Value, ',');
+        var pulled = Names(DeployImages().Match(Read("deploy/deploy.sh")).Groups[1].Value, ' ');
+
+        Assert.Equal(published.Order(), pulled.Order());
+        Assert.Contains("ops", pulled);
+    }
+
+    [Fact]
+    public void The_release_runs_the_model_image_built_from_the_current_Modelfile()
+    {
+        var tag = "modelfile-" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(SourceScan.RepoRoot(), "deploy", "ollama", "Modelfile"))))[..12];
+
+        Assert.Contains($"auction-ollama:{tag}", Read("deploy/compose.release.yaml"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_release_runs_the_published_console()
+    {
+        Assert.Matches(@"(?m)^  ops:\s*\n\s*<<: \*release\s*\n\s*image: .*/auction-ops:", Read("deploy/compose.release.yaml"));
+    }
+
+    private static string Read(string relative) => File.ReadAllText(Path.Combine(SourceScan.RepoRoot(), relative)).ReplaceLineEndings("\n");
+
+    private static string[] Names(string list, char separator) =>
+        list.Split(separator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    [GeneratedRegex(@"image: \[([a-z, ]+)\]")]
+    private static partial Regex PublishMatrix();
+
+    [GeneratedRegex(@"for name in ([a-z ]+); do")]
+    private static partial Regex DeployImages();
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Pull-based delivery for the hosted copy: deploy/deploy.sh [--check | --to <commit>]
+# Pull-based delivery for the hosted copy: deploy/deploy.sh [--check | --to <commit> | --console]
 #
 # Runs on a timer on the host. Each run asks GitHub for the newest commit on main whose CI run passed
 # (that run also published its images to GHCR). If it isn't the commit already live, it fetches that
@@ -9,6 +9,8 @@
 #
 #   --check        say which commit would deploy and whether its images exist; change nothing
 #   --to <commit>  deploy this commit (its images must exist) instead of the newest passing one
+#   --console      open the operator console (ADR-0006) against the live commit, then stop its model; needs
+#                  OPERATOR_PASSWORD in .env and a terminal. Deploys never start it.
 #
 #   DEPLOY_HOME     the deployment's own folder: .env, releases/, current, previous, deploy.log
 #                   (default ~/.auction-live)
@@ -46,7 +48,7 @@ newest_passing() {
 }
 
 images() {
-    for name in migrator engine api simulator; do
+    for name in migrator engine api simulator ops; do
         echo "$registry/auction-$name:sha-$1"
     done
 }
@@ -116,12 +118,22 @@ mode=deploy
 target=
 case "${1:-}" in
     --check) mode=check ;;
+    --console) mode=console ;;
     --to) target=${2:?--to needs a commit}; mode=deploy ;;
     "") ;;
-    *) echo "Usage: deploy/deploy.sh [--check | --to <commit>]" >&2; exit 2 ;;
+    *) echo "Usage: deploy/deploy.sh [--check | --to <commit> | --console]" >&2; exit 2 ;;
 esac
 
 current=$(cat "$home/current" 2>/dev/null || true)
+if [ "$mode" = console ]; then
+    [ -n "$current" ] || { echo "Nothing is live yet; deploy first." >&2; exit 1; }
+    status=0
+    compose "$current" --profile ops run --rm ops || status=$?
+    # The model holds about 5 GB while it runs; nothing else uses it.
+    compose "$current" --profile ops stop ollama >/dev/null 2>&1 || true
+    exit $status
+fi
+
 [ -n "$target" ] || target=$(newest_passing || true)
 if [ -z "$target" ]; then
     log "GitHub reported no passing CI run on main; nothing to do"

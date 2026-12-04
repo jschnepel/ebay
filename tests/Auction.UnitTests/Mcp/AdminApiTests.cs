@@ -146,6 +146,20 @@ public sealed class AdminApiTests
         Assert.Equal(TimeSpan.FromSeconds(expected), wait);
     }
 
+    [Fact]
+    public async Task Requests_stay_under_the_path_the_api_is_served_at()
+    {
+        // A site under PATH_BASE serves its API there too, not at the host's root.
+        var handler = new ScriptedHandler().Then(HttpStatusCode.OK, "{}").Then(HttpStatusCode.OK, Ok);
+        var settings = new McpSettings(new Uri("http://api.test/projects/auction/"), "operator@auction.test", "operator-pass");
+        using var api = new AdminApi(
+            new HttpClient(handler) { BaseAddress = settings.ApiBaseUrl }, settings, new AdminApiLimits(MaxRetryWait: TimeSpan.Zero), TimeProvider.System);
+
+        _ = await api.GetAsync("/api/v1/admin/health?x=1", TestContext.Current.CancellationToken);
+
+        Assert.Equal(["/projects/auction/api/v1/account/sign-in", "/projects/auction/api/v1/admin/health?x=1"], handler.Requests.Select(r => r.Path));
+    }
+
     private static AdminApi Api(ScriptedHandler handler) => new(
         new HttpClient(handler) { BaseAddress = new Uri("http://api.test") },
         new McpSettings(new Uri("http://api.test"), "operator@auction.test", "operator-pass"),

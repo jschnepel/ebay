@@ -114,7 +114,8 @@ internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLi
     private async Task<HttpResponseMessage> SendOnceAsync(
         HttpMethod method, string path, object? body, string? key, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative));
+        // Relative to the base address, which ends with a slash, so a site's PATH_BASE is kept.
+        using var request = new HttpRequestMessage(method, new Uri(path.TrimStart('/'), UriKind.Relative));
         if (body is not null)
         {
             request.Content = JsonContent.Create(body, options: JsonSerializerOptions.Web);

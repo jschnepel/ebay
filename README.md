@@ -107,7 +107,7 @@ To test the built containers end to end on a throwaway stack (ports 9280–9282)
 
 ## Deployment
 
-The demo deploys itself. Once every CI check passes on `main`, CI publishes signed images. A timer on the host then pulls the newest passing commit, runs it, checks the public site, and rolls back by itself if anything fails. The [deployment view](docs/architecture.md#deployment-view) has the details, including hosting behind a reverse proxy or tunnel.
+The demo deploys itself. Once every CI check passes on `main`, CI publishes signed images. A timer on the host then pulls the newest passing commit, runs it, checks the public site, and rolls back by itself if anything fails. The [deployment view](docs/architecture.md#deployment-view) has the details, including hosting behind a reverse proxy or tunnel, and running the operator console on the host against the live site.
 
 ## Documentation
 
