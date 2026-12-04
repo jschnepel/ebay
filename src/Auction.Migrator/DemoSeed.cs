@@ -7,9 +7,12 @@ namespace Auction.Migrator;
 /// The seeded accounts' passwords, from the environment; never stored anywhere else. Without a simulator
 /// password no simulator accounts are added.
 /// </summary>
-public sealed record DemoSeedOptions(string AdminPassword, string DemoPassword, string? SimulatorPassword = null)
+public sealed record DemoSeedOptions(string AdminPassword, string DemoPassword, string? SimulatorPassword = null, string? OperatorPassword = null)
 {
     public const string AdminEmail = "admin@auction.test";
+
+    /// <summary>The ops console's admin account (ADR-0006), seeded only when its password is set.</summary>
+    public const string OperatorEmail = "operator@auction.test";
     public const string SellerEmail = "seller@auction.test";
     public const string BuyerEmail = "buyer@auction.test";
 
@@ -149,6 +152,11 @@ public static class DemoSeed
         yield return (DemoSeedOptions.AdminEmail, "Admin", "admin", options.AdminPassword);
         yield return (DemoSeedOptions.SellerEmail, "Demo seller", "seeded", options.DemoPassword);
         yield return (DemoSeedOptions.BuyerEmail, "Demo buyer", "seeded", options.DemoPassword);
+        if (options.OperatorPassword is { Length: > 0 } operatorPassword)
+        {
+            yield return (DemoSeedOptions.OperatorEmail, "Operator", "admin", operatorPassword);
+        }
+
         if (options.SimulatorPassword is not { Length: > 0 } simulator)
         {
             yield break;

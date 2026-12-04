@@ -56,7 +56,7 @@ try
     if (seed)
     {
         var simulatorPassword = Environment.GetEnvironmentVariable("SIMULATOR_PASSWORD");
-        var passwords = new DemoSeedOptions(adminPassword!, demoPassword!, simulatorPassword);
+        var passwords = new DemoSeedOptions(adminPassword!, demoPassword!, simulatorPassword, Environment.GetEnvironmentVariable("OPERATOR_PASSWORD"));
         var result = reset
             ? await DemoSeed.ResetAsync(connectionString, passwords, cancellation.Token)
             : await DemoSeed.RunAsync(connectionString, passwords, cancellation.Token);

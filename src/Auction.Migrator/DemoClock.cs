@@ -88,7 +88,9 @@ public static partial class DemoClock
 
         var options = new DemoClockOptions(
             connectionString, Environment.GetEnvironmentVariable("REDIS_CONNECTION"),
-            new DemoSeedOptions(adminPassword, demoPassword, Environment.GetEnvironmentVariable("SIMULATOR_PASSWORD")), atUtc);
+            new DemoSeedOptions(
+                adminPassword, demoPassword, Environment.GetEnvironmentVariable("SIMULATOR_PASSWORD"), Environment.GetEnvironmentVariable("OPERATOR_PASSWORD")),
+            atUtc);
         try
         {
             await RunAsync(options, TimeProvider.System, logger, cancellationToken);

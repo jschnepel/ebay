@@ -22,13 +22,14 @@ secret() {
 if [ ! -f "$env_file" ]; then
     work="$env_file.tmp"
     cp deploy/.env.example "$work"
-    for name in POSTGRES_PASSWORD MIGRATOR_DB_PASSWORD ENGINE_DB_PASSWORD API_DB_PASSWORD VERIFIER_DB_PASSWORD ADMIN_PASSWORD DEMO_PASSWORD SIMULATOR_PASSWORD SIMULATOR_CONTROL_TOKEN; do
+    for name in POSTGRES_PASSWORD MIGRATOR_DB_PASSWORD ENGINE_DB_PASSWORD API_DB_PASSWORD VERIFIER_DB_PASSWORD ADMIN_PASSWORD DEMO_PASSWORD SIMULATOR_PASSWORD OPERATOR_PASSWORD SIMULATOR_CONTROL_TOKEN; do
         value=$(secret)
         # Fills only an empty value, keeping the line's comment.
         sed "s|^$name=[[:space:]]*#|$name=$value  #|; s|^$name=[[:space:]]*\$|$name=$value|" "$work" > "$work.next"
         mv "$work.next" "$work"
         if [ "$name" = ADMIN_PASSWORD ]; then admin_password=$value; fi
         if [ "$name" = DEMO_PASSWORD ]; then demo_password=$value; fi
+        if [ "$name" = OPERATOR_PASSWORD ]; then operator_password=$value; fi
     done
     mv "$work" "$env_file"
     chmod 600 "$env_file"
@@ -38,17 +39,22 @@ if [ ! -f "$env_file" ]; then
         echo "admin@auction.test  $admin_password"
         echo "seller@auction.test $demo_password"
         echo "buyer@auction.test  $demo_password"
+        echo "operator@auction.test $operator_password"
     } > "$credentials"
     echo "Created $env_file with generated secrets."
     echo "The seeded accounts' passwords are in $credentials (for the API; the site signs in by email)."
 fi
 
 # Secrets added after an existing .env was created are appended, so an older .env keeps working.
-for name in SIMULATOR_CONTROL_TOKEN; do
+for name in SIMULATOR_CONTROL_TOKEN OPERATOR_PASSWORD; do
     if ! grep -q "^$name=[^[:space:]#]" "$env_file"; then
+        value=$(secret)
         sed -i.bak "/^$name=/d" "$env_file" && rm -f "$env_file.bak"
-        echo "$name=$(secret)" >> "$env_file"
+        echo "$name=$value" >> "$env_file"
         echo "Added a generated $name to $env_file."
+        if [ "$name" = OPERATOR_PASSWORD ]; then
+            (umask 077 && echo "operator@auction.test $value" >> "$credentials")
+        fi
     fi
 done
 

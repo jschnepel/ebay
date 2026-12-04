@@ -46,6 +46,30 @@ public sealed class DemoSeedTests(MigratedDatabase db)
     }
 
     [Fact]
+    public async Task Seeding_with_an_operator_password_creates_an_admin_who_signs_in_and_reads_admin_health()
+    {
+        await DemoSeed.RunAsync(
+            db.ConnectionStringFor(MigratedDatabase.Migrator), Passwords with { OperatorPassword = "operator-pass-for-tests" }, TestContext.Current.CancellationToken);
+        var api = await db.ApiAsync();
+
+        var (operatorClient, signIn) = await api.SignInAsync(DemoSeedOptions.OperatorEmail, "operator-pass-for-tests");
+
+        Assert.Equal(HttpStatusCode.OK, signIn.StatusCode);
+        Assert.Equal("admin", (await signIn.JsonAsync()).GetProperty("kind").GetString());
+        using var health = await operatorClient.GetAsync(new Uri("/api/v1/admin/health", UriKind.Relative), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+    }
+
+    [Fact]
+    public async Task Without_an_operator_password_no_operator_account_exists()
+    {
+        await DemoSeed.RunAsync(db.ConnectionStringFor(MigratedDatabase.Migrator), Passwords, TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, await db.ScalarAsync<long>(
+            MigratedDatabase.Migrator, "SELECT count(*) FROM users WHERE email = $1", DemoSeedOptions.OperatorEmail));
+    }
+
+    [Fact]
     public async Task Seeded_accounts_need_their_password_and_the_seeded_auctions_are_active()
     {
         await DemoSeed.RunAsync(db.ConnectionStringFor(MigratedDatabase.Migrator), Passwords, TestContext.Current.CancellationToken);

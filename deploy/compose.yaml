@@ -46,6 +46,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       SIMULATOR_PASSWORD: ${SIMULATOR_PASSWORD:-}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -197,6 +198,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       SIMULATOR_PASSWORD: ${SIMULATOR_PASSWORD:-}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
     depends_on:
       migrator:
         condition: service_completed_successfully
