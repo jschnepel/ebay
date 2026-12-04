@@ -154,6 +154,21 @@ public sealed class AuctionApi(HttpClient http, Func<TimeSpan, Task>? wait = nul
 
     public Task<ApiResult<SimulatorRun>> ResumeLiveAsync() => SendAsync<SimulatorRun>(HttpMethod.Post, "admin/simulator/live");
 
+    /// <summary>Whether the assistant is offered to this admin; anything but success means it isn't.</summary>
+    public Task<ApiResult<AssistantStatus>> AssistantAsync() => SendAsync<AssistantStatus>(HttpMethod.Get, "admin/assistant");
+
+    public Task<ApiResult<AssistantTurn>> AskAssistantAsync(string question) =>
+        SendAsync<AssistantTurn>(HttpMethod.Post, "admin/assistant/turns", new { question });
+
+    /// <summary>The turn's events after <paramref name="after"/>; the server waits up to 15 s for one.</summary>
+    public Task<ApiResult<AssistantPage>> AssistantTurnAsync(Guid turnId, int after) =>
+        SendAsync<AssistantPage>(HttpMethod.Get, $"admin/assistant/turns/{turnId}?after={after}");
+
+    public Task<ApiResult<object>> ConfirmAssistantAsync(Guid turnId, Guid confirmId, bool accept) =>
+        SendAsync<object>(HttpMethod.Post, $"admin/assistant/turns/{turnId}/confirm", new { confirmId, accept });
+
+    public Task<ApiResult<object>> ForgetAssistantAsync() => SendAsync<object>(HttpMethod.Delete, "admin/assistant/conversation");
+
     public Task<ApiResult<DemoState>> DemoStateAsync() => SendAsync<DemoState>(HttpMethod.Get, "admin/demo");
 
     /// <summary>Asks for the demo to return to its starting state now; the demo-clock service runs it within seconds.</summary>

@@ -122,6 +122,17 @@ public sealed record AdminHealth(IReadOnlyList<HealthItem> Components, long Outb
 
 public sealed record LatencySummary(int Count, long? P50Ms, long? P95Ms);
 
+// The admin assistant (ADR-0008): whether it is offered, a question's turn, and what happened while it was answered.
+
+public sealed record AssistantStatus(bool Enabled);
+
+public sealed record AssistantTurn(Guid TurnId);
+
+/// <summary>One step of a turn: queued, started, tool, confirm (with its id), decided, answer or error.</summary>
+public sealed record AssistantEvent(int Seq, string Kind, string Text, Guid? ConfirmId);
+
+public sealed record AssistantPage(IReadOnlyList<AssistantEvent> Events, bool Done);
+
 public sealed record AdminKpis(int WindowSeconds, LatencySummary ApiRequest, LatencySummary Bid, LatencySummary EngineCall, LatencySummary PublishLag);
 
 public sealed record SimulatorOutcome(

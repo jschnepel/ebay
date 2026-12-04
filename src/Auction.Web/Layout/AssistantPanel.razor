@@ -1,0 +1,238 @@
+@implements IDisposable
+@inject AuctionApi Api
+
+@* The admin assistant (ADR-0008), docked on the right of the admin area. It acts with the admin's own account: each
+   tool call shows as it runs, and every change waits for the admin to confirm it here. It stays rendered while
+   closed, so a conversation survives moving between admin pages. *@
+<aside class="assistant" hidden="@(!Open)" aria-label="Assistant" data-testid="assistant-panel">
+    <header class="assistant-head">
+        <h2 class="assistant-title">Assistant</h2>
+        <div class="assistant-actions">
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="StartOverAsync" Disabled="@(_running || _items.Count == 0)">Start over</MudButton>
+            <MudIconButton Icon="@Icons.Material.Outlined.Close" Size="Size.Small" aria-label="Close the assistant" OnClick="OnClose" />
+        </div>
+    </header>
+
+    <div class="assistant-log" role="log" aria-live="polite">
+        @if (_items.Count == 0)
+        {
+            <p class="muted assistant-hint">
+                Ask about the site's health, auctions, users or the simulator. It acts with your account and asks you
+                before it changes anything.
+            </p>
+        }
+        @foreach (var item in _items)
+        {
+            switch (item.Kind)
+            {
+                case "question":
+                    <p class="assistant-q">@item.Text</p>
+                    break;
+                case "tool":
+                    <p class="assistant-tool">@item.Text</p>
+                    break;
+                case "confirm":
+                    <div class="assistant-confirm" data-testid="assistant-confirm">
+                        <p class="assistant-confirm-text">@item.Text</p>
+                        @if (item.Decision is { } decision)
+                        {
+                            <p class="assistant-decision">@decision</p>
+                        }
+                        else
+                        {
+                            <div class="assistant-confirm-actions">
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="item.Sending"
+                                           OnClick="() => ConfirmAsync(item, accept: true)">Confirm</MudButton>
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="item.Sending"
+                                           OnClick="() => ConfirmAsync(item, accept: false)">Decline</MudButton>
+                            </div>
+                        }
+                    </div>
+                    break;
+                case "answer":
+                    <p class="assistant-a">@item.Text</p>
+                    break;
+                default:
+                    <p class="assistant-err">@item.Text</p>
+                    break;
+            }
+        }
+        @if (_running)
+        {
+            <p class="muted assistant-status">@_status</p>
+        }
+    </div>
+
+    @if (_error is not null)
+    {
+        <MudAlert Class="assistant-alert" Severity="Severity.Error" Dense="true"><MessageText Text="@_error" /></MudAlert>
+    }
+
+    <form class="assistant-ask" @onsubmit="AskAsync">
+        <label for="assistant-question" class="sr-only">Question for the assistant</label>
+        <textarea id="assistant-question" rows="3" maxlength="@MaxQuestionLength" placeholder="Ask the assistant…"
+                  @bind="_question" @bind:event="oninput" disabled="@_running"></textarea>
+        <div class="assistant-ask-foot">
+            <span class="muted assistant-count">@(_question?.Length ?? 0) / @MaxQuestionLength</span>
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(_running || string.IsNullOrWhiteSpace(_question))">Ask</MudButton>
+        </div>
+    </form>
+</aside>
+
+@code {
+    private const int MaxQuestionLength = 2_000;
+
+    // Each read waits up to 15 s on the server, so this bounds one question's wait at about an hour.
+    private const int MaxPolls = 240;
+
+    private readonly List<Item> _items = [];
+    private readonly CancellationTokenSource _stop = new();
+    private string? _question;
+    private string? _error;
+    private string _status = "";
+    private bool _running;
+    private Guid? _turn;
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private async Task AskAsync()
+    {
+        var question = _question?.Trim();
+        if (_running || string.IsNullOrEmpty(question))
+        {
+            return;
+        }
+
+        _error = null;
+        var started = await Api.AskAssistantAsync(question);
+        if (started.Value is not { } turn)
+        {
+            _error = started.Message;
+            return;
+        }
+
+        _items.Add(new Item("question", question));
+        _question = "";
+        _turn = turn.TurnId;
+        _running = true;
+        _status = "Waiting for the model…";
+        await FollowAsync(turn.TurnId, _stop.Token);
+    }
+
+    private async Task FollowAsync(Guid turn, CancellationToken stop)
+    {
+        var after = 0;
+        for (var poll = 0; poll < MaxPolls && !stop.IsCancellationRequested && _turn == turn; poll++)
+        {
+            var page = await Api.AssistantTurnAsync(turn, after);
+            if (stop.IsCancellationRequested || _turn != turn)
+            {
+                return;
+            }
+
+            if (page.Value is not { } events)
+            {
+                _error = page.Message;
+                break;
+            }
+
+            foreach (var e in events.Events)
+            {
+                after = e.Seq;
+                Show(e);
+            }
+
+            StateHasChanged();
+            if (events.Done)
+            {
+                break;
+            }
+        }
+
+        _running = false;
+        StateHasChanged();
+    }
+
+    private void Show(AssistantEvent e)
+    {
+        switch (e.Kind)
+        {
+            case "queued":
+                _status = "Waiting for the model…";
+                break;
+            case "started":
+                _status = "Thinking…";
+                break;
+            case "decided":
+                if (_items.LastOrDefault(i => i.ConfirmId == e.ConfirmId) is { } card)
+                {
+                    card.Decision = e.Text;
+                }
+
+                _status = "Thinking…";
+                break;
+            case "confirm":
+                _items.Add(new Item("confirm", e.Text) { ConfirmId = e.ConfirmId });
+                _status = "Waiting for you to confirm or decline.";
+                break;
+            default:
+                _items.Add(new Item(e.Kind, e.Text));
+                break;
+        }
+    }
+
+    private async Task ConfirmAsync(Item card, bool accept)
+    {
+        if (_turn is not { } turn || card.ConfirmId is not { } confirmId)
+        {
+            return;
+        }
+
+        card.Sending = true;
+        _error = null;
+        var answered = await Api.ConfirmAssistantAsync(turn, confirmId, accept);
+        if (!answered.Succeeded)
+        {
+            card.Sending = false;
+            _error = answered.Message;
+        }
+    }
+
+    private async Task StartOverAsync()
+    {
+        var forgot = await Api.ForgetAssistantAsync();
+        if (!forgot.Succeeded)
+        {
+            _error = forgot.Message;
+            return;
+        }
+
+        _items.Clear();
+        _turn = null;
+        _error = null;
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+
+    private sealed class Item(string kind, string text)
+    {
+        public string Kind { get; } = kind;
+
+        public string Text { get; } = text;
+
+        public Guid? ConfirmId { get; init; }
+
+        public string? Decision { get; set; }
+
+        public bool Sending { get; set; }
+    }
+}

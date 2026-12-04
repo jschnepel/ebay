@@ -14,6 +14,13 @@
                 <NavLink href="admin/auctions"><MudIcon Icon="@Icons.Material.Outlined.Gavel" Size="Size.Small" aria-hidden="true" />Auctions</NavLink>
                 <NavLink href="admin/users"><MudIcon Icon="@Icons.Material.Outlined.People" Size="Size.Small" aria-hidden="true" />Users</NavLink>
                 <NavLink href="admin/events"><MudIcon Icon="@Icons.Material.Outlined.History" Size="Size.Small" aria-hidden="true" />Event log</NavLink>
+                @if (_assistant)
+                {
+                    <button type="button" class="@(_assistantOpen ? "console-assistant is-open" : "console-assistant")" aria-expanded="@(_assistantOpen ? "true" : "false")"
+                            data-testid="assistant-toggle" @onclick="() => _assistantOpen = !_assistantOpen">
+                        <MudIcon Icon="@Icons.Material.Outlined.Forum" Size="Size.Small" aria-hidden="true" />Assistant
+                    </button>
+                }
             </nav>
 
             <section class="console-health" aria-label="System health">
@@ -52,6 +59,10 @@
 
         <div class="console-body">@Body</div>
     </div>
+    @if (_assistant)
+    {
+        <AssistantPanel Open="_assistantOpen" OnClose="() => _assistantOpen = false" />
+    }
 }
 else
 {
@@ -63,6 +74,10 @@ else
     private readonly CancellationTokenSource _stop = new();
     private AdminHealth? _health;
     private bool _polling;
+
+    // Offered only when the API says this admin may use it and its service answers (ADR-0008).
+    private bool _assistant;
+    private bool _assistantOpen;
 
     // Kept apart from the source: leaving the admin area while a call is in flight disposes the source.
     private CancellationToken _stopToken;
@@ -83,6 +98,7 @@ else
         }
 
         _polling = true;
+        _assistant = (await Api.AssistantAsync()).Value?.Enabled == true;
         await RefreshAsync();
         _ = PollAsync(_stopToken);
     }
