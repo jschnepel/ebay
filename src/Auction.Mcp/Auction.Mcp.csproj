@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The operations MCP server (ADR-0006): admin reads and confirmed moderation actions as MCP tools over
+    stdio. It holds no privilege of its own: it signs in to the API as the operator admin and calls only
+    the admin routes and public reads, so every authorization rule stays in the API.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Auction.UnitTests" />
+    <InternalsVisibleTo Include="Auction.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

@@ -44,6 +44,12 @@
     <!-- Hosting and logging -->
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+
+    <!-- The operations MCP server and its local-model console (ADR-0006) -->
+    <PackageVersion Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="11.0.1" />
+    <PackageVersion Include="OllamaSharp" Version="5.5.2" />
 
     <!-- Testing -->
     <!-- Microsoft.Testing.Platform runner (global.json "test.runner"); no VSTest packages. -->
