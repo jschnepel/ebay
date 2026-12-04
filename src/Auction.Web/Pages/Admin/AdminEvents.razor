@@ -118,6 +118,9 @@ else
     private readonly CancellationTokenSource _stop = new();
     private List<string> _categories = [];
     private string _search = "";
+
+    // The search the list shows, from the address; _search is the box, which can run ahead of it until Search is pressed.
+    private string? _query;
     private DateTimeOffset _from;
     private DateTimeOffset _to;
     private List<LogEvent>? _events;
@@ -154,7 +157,7 @@ else
         _ => "the last hour",
     };
 
-    private EventFilter Filter => new(_from, _to, _categories, string.IsNullOrWhiteSpace(_search) ? null : _search.Trim(), null);
+    private EventFilter Filter => new(_from, _to, _categories, string.IsNullOrWhiteSpace(_query) ? null : _query.Trim(), null);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -166,7 +169,12 @@ else
         }
 
         _categories = [.. (Category ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Where(c => CategoryChoices.Any(x => x.Value == c))];
-        _search = Q ?? "";
+        // Only a new search in the address replaces the box, so text typed while the page catches up stays.
+        if (Q != _query)
+        {
+            (_search, _query) = (Q ?? "", Q);
+        }
+
         if (Range == "custom" && DateTimeOffset.TryParse(From, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var from)
             && DateTimeOffset.TryParse(To, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var to) && from < to)
         {
