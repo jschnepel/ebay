@@ -22,7 +22,7 @@ secret() {
 if [ ! -f "$env_file" ]; then
     work="$env_file.tmp"
     cp deploy/.env.example "$work"
-    for name in POSTGRES_PASSWORD MIGRATOR_DB_PASSWORD ENGINE_DB_PASSWORD API_DB_PASSWORD VERIFIER_DB_PASSWORD ADMIN_PASSWORD DEMO_PASSWORD SIMULATOR_PASSWORD OPERATOR_PASSWORD SIMULATOR_CONTROL_TOKEN; do
+    for name in POSTGRES_PASSWORD MIGRATOR_DB_PASSWORD ENGINE_DB_PASSWORD API_DB_PASSWORD VERIFIER_DB_PASSWORD ADMIN_PASSWORD DEMO_PASSWORD SIMULATOR_PASSWORD OPERATOR_PASSWORD SIMULATOR_CONTROL_TOKEN ASSISTANT_TOKEN; do
         value=$(secret)
         # Fills only an empty value, keeping the line's comment.
         sed "s|^$name=[[:space:]]*#|$name=$value  #|; s|^$name=[[:space:]]*\$|$name=$value|" "$work" > "$work.next"
@@ -46,7 +46,7 @@ if [ ! -f "$env_file" ]; then
 fi
 
 # Secrets added after an existing .env was created are appended, so an older .env keeps working.
-for name in SIMULATOR_CONTROL_TOKEN OPERATOR_PASSWORD; do
+for name in SIMULATOR_CONTROL_TOKEN OPERATOR_PASSWORD ASSISTANT_TOKEN; do
     if ! grep -q "^$name=[^[:space:]#]" "$env_file"; then
         value=$(secret)
         sed -i.bak "/^$name=/d" "$env_file" && rm -f "$env_file.bak"

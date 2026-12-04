@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Pull-based delivery for the hosted copy: deploy/deploy.sh [--check | --to <commit> | --console]
+# Pull-based delivery for the hosted copy: deploy/deploy.sh [--check | --to <commit> | --console | --assistant]
 #
 # Runs on a timer on the host. Each run asks GitHub for the newest commit on main whose CI run passed
 # (that run also published its images to GHCR). If it isn't the commit already live, it fetches that
@@ -11,6 +11,10 @@
 #   --to <commit>  deploy this commit (its images must exist) instead of the newest passing one
 #   --console      open the operator console (ADR-0006) against the live commit, then stop its model; needs
 #                  OPERATOR_PASSWORD in .env and a terminal. Deploys never start it.
+#   --assistant    start the Admin area's assistant (ADR-0008) on the live commit now, if it is enabled
+#
+# With ASSISTANT_ENABLED=true (and ASSISTANT_TOKEN) in .env, each release starts the assistant and its model once
+# the site is live. A failure there is logged and never holds back or rolls back the release.
 #
 #   DEPLOY_HOME     the deployment's own folder: .env, releases/, current, previous, deploy.log
 #                   (default ~/.auction-live)
@@ -55,6 +59,22 @@ images() {
 
 # The operator console's image (ADR-0006): pulled with each release when it can be, but the site never waits on it.
 console_image() { echo "$registry/auction-ops:sha-$1"; }
+
+assistant_enabled() { grep -q '^ASSISTANT_ENABLED=true' "$home/.env"; }
+
+# Starts the assistant and its model for a live commit; the site never depends on it, so a failure is only logged.
+start_assistant() {
+    assistant_enabled || return 0
+    if ! grep -q '^ASSISTANT_TOKEN=.\{16,\}' "$home/.env"; then
+        log "the assistant is enabled but ASSISTANT_TOKEN (16 or more characters) is not set; the site runs without it"
+        return 0
+    fi
+    if compose "$1" --profile assistant up -d --wait assistant >/dev/null 2>&1; then
+        log "assistant: running on $1"
+    else
+        log "the assistant failed to start on $1 (see: docker compose -p $project logs assistant ollama); the site runs without it"
+    fi
+}
 
 # True when every image for the commit is on this machine, pulling the ones that aren't.
 have_images() {
@@ -122,9 +142,10 @@ target=
 case "${1:-}" in
     --check) mode=check ;;
     --console) mode=console ;;
+    --assistant) mode=assistant ;;
     --to) target=${2:?--to needs a commit}; mode=deploy ;;
     "") ;;
-    *) echo "Usage: deploy/deploy.sh [--check | --to <commit> | --console]" >&2; exit 2 ;;
+    *) echo "Usage: deploy/deploy.sh [--check | --to <commit> | --console | --assistant]" >&2; exit 2 ;;
 esac
 
 current=$(cat "$home/current" 2>/dev/null || true)
@@ -136,9 +157,16 @@ if [ "$mode" = console ]; then
     compose "$current" run --rm migrator >/dev/null || { echo "The migrator failed; see: docker compose -p $project logs migrator" >&2; exit 1; }
     status=0
     compose "$current" --profile ops run --rm ops || status=$?
-    # The model holds about 5 GB while it runs; nothing else uses it.
-    compose "$current" --profile ops stop ollama >/dev/null 2>&1 || true
+    # The model holds about 5 GB while it runs; it stays up only when the assistant uses it too.
+    assistant_enabled || compose "$current" --profile ops stop ollama >/dev/null 2>&1 || true
     exit $status
+fi
+
+if [ "$mode" = assistant ]; then
+    [ -n "$current" ] || { echo "Nothing is live yet; deploy first." >&2; exit 1; }
+    assistant_enabled || { echo "Set ASSISTANT_ENABLED=true and ASSISTANT_TOKEN in $home/.env first." >&2; exit 2; }
+    start_assistant "$current"
+    exit 0
 fi
 
 [ -n "$target" ] || target=$(newest_passing || true)
@@ -182,6 +210,7 @@ if start "$target" && healthy; then
     # a running shell script must never be overwritten).
     cp "$home/releases/$target/deploy.sh" "$home/deploy.sh.next"
     log "live: $target"
+    start_assistant "$target"
     prune "$target" "$current"
     exit 0
 fi

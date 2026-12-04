@@ -106,6 +106,11 @@ services:
       Api__SimulatorToken: ${SIMULATOR_CONTROL_TOKEN:?set SIMULATOR_CONTROL_TOKEN in deploy/.env}
       # The key ring behind the session cookie, on a volume, so a rebuilt or recreated API keeps everyone signed in.
       Api__KeysDirectory: /var/lib/auction/keys
+      # The admin assistant (ADR-0008), offered only with a token and while its service answers; staff admins by
+      # default, every admin with ASSISTANT_ACCESS=admins.
+      Api__AssistantAddress: http://assistant:8080
+      Api__AssistantToken: ${ASSISTANT_TOKEN:-}
+      Api__AssistantAccess: ${ASSISTANT_ACCESS:-staff}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
@@ -238,10 +243,14 @@ services:
   # through the operations MCP server, signed in as operator@auction.test (set OPERATOR_PASSWORD; ./run.sh does).
   # The first run downloads the 2.5 GB base model into the ollama-models volume:
   #   docker compose -f deploy/compose.yaml --profile ops run --rm ops
+  # The "assistant" profile runs the same model for the Admin area's assistant (ADR-0008).
   ollama:
-    profiles: ["ops"]
+    profiles: ["ops", "assistant"]
     image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
-    # Internal network only: the console is its one client.
+    # Internal network only: the console and the assistant are its clients.
+    environment:
+      # The model's 5 GB is released after 10 idle minutes, so it is held only while someone is asking.
+      OLLAMA_KEEP_ALIVE: 10m
     volumes:
       - ollama-models:/root/.ollama
     healthcheck:
@@ -258,7 +267,7 @@ services:
 
   # Builds auction-operator from deploy/ollama/Modelfile on the ollama service, after checking the base model's digest.
   ollama-init:
-    profiles: ["ops"]
+    profiles: ["ops", "assistant"]
     image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
     entrypoint: ["/bin/sh", "/modelfile/init.sh"]
     environment:
@@ -288,6 +297,36 @@ services:
       ollama-init:
         condition: service_completed_successfully
     restart: "no"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512m
+
+  # The Admin area's assistant (ADR-0008), off unless the "assistant" profile is on: the console's image serving
+  # the API alone on the internal network, with ASSISTANT_TOKEN. It acts with each asking admin's own session.
+  assistant:
+    profiles: ["assistant"]
+    build:
+      context: ..
+      dockerfile: src/Auction.Ops/Dockerfile
+    command: ["serve"]
+    environment:
+      ASSISTANT_TOKEN: ${ASSISTANT_TOKEN:-}
+      AUCTION_API_URL: http://api:8080
+      OLLAMA_URL: http://ollama:11434
+    depends_on:
+      api:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "dotnet", "Auction.Ops.dll", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
     deploy:
       resources:
         limits:

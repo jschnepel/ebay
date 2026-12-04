@@ -34,6 +34,11 @@ services:
     <<: *release
     image: ${IMAGE_REGISTRY:-ghcr.io/jschnepel}/auction-ops:${IMAGE_TAG:?set IMAGE_TAG to the commit's image tag}
 
+  # The Admin area's assistant (ADR-0008): the console's image in its serve mode, started only when enabled.
+  assistant:
+    <<: *release
+    image: ${IMAGE_REGISTRY:-ghcr.io/jschnepel}/auction-ops:${IMAGE_TAG:?set IMAGE_TAG to the commit's image tag}
+
   # Ollama with auction-operator already inside (deploy/ollama/publish.sh pushes it, tagged with the Modelfile's
   # hash), so the host downloads nothing from Ollama's registry. The model lives in the image, not a volume.
   ollama:

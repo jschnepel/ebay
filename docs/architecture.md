@@ -181,6 +181,22 @@ Auction.Ops (console) --stdio, MCP--> Auction.Mcp --HTTP, cookie--> API /api/v1/
 - **The console** hands the server's tools to the model through Microsoft.Extensions.AI function invocation, and prints each tool call before it runs. A confirmation is a y/N prompt, and the answer wait stops while it is open. A model or tool failure is a one-line answer, not the end of the session. The Modelfile sets a 16,384-token context, which holds the prompt, the tool list and several full results.
 - **Bounds** (the full table is in ADR-0006): 20 items per call, 8,000 characters per result, 3 retries of a 503 (waiting at most 5 s), 1 re-sign-in, 8 tool calls per question, 20 messages of history, 2,000 characters per question and 120 s for an answer.
 
+### The Admin area's assistant
+
+The same tools answer in a panel in the Admin area ([ADR-0008](decisions/0008-admin-assistant-panel.md), MCP-05 and MCP-06), acting with the asking admin's own session rather than the operator account:
+
+```
+browser --cookie--> API /api/v1/admin/assistant/* --bearer token, admin id + session--> assistant (auction-ops serve)
+                                                                                          |  in-memory pipes, MCP
+                                                       API /api/v1/admin/* <--that cookie-- Auction.Mcp (delegated)
+                                                                                          +--HTTP--> Ollama
+```
+
+- **Access.** The routes sit in the admin group and add their own check: staff admins only unless `ASSISTANT_ACCESS=admins`, and only when `ASSISTANT_TOKEN` and the service's address are set. Anyone else gets the admin area's 404. `GET /admin/assistant` tells the panel whether to show itself, which also needs the service to answer its health check within 2 s.
+- **Authority.** The API sends the admin's id and session cookie with each question. A `DelegatedSession` makes `AdminApi` put that cookie on every call and never sign in; a lost session is `session_expired`. The cookie is held in memory for the conversation and never logged.
+- **Turns.** A question is a turn answered in the background. The panel long-polls `GET /admin/assistant/turns/{id}?after=n` (up to 15 s per poll) for its events: queued, started, each tool call, a confirmation, its decision, and the answer or an error. A confirmation is a card in the panel; `POST …/confirm` answers it, only for the admin who asked, and 2 minutes without an answer declines it. The answer wait is held while the card is open.
+- **Service.** `auction-ops serve` keeps one conversation per admin, each with its own in-process MCP server joined by in-memory pipes. It answers one question at a time with four waiting, and bounds conversations, idle time and events per turn (MCP-06). Its routes need the bearer token, compared in fixed time; it has no published port.
+
 ## Solution layout
 
 ```
@@ -195,7 +211,7 @@ src/
                        and, in the demo, the always-on live marketplace (Live/, with its photo catalogue in Catalogue/)
   Auction.Verifier/    read-only invariant checker using the reference model
   Auction.Mcp/         operations MCP server over stdio: admin reads and confirmed writes as tools, through the admin API only
-  Auction.Ops/         operator console: a local Ollama model using Auction.Mcp's tools, y/N before any write
+  Auction.Ops/         operator console: a local Ollama model using Auction.Mcp's tools, y/N before any write; with "serve", the Admin area's assistant service
 tests/
   Auction.ReferenceModel/   naive auction rules shared by the verifier and property tests (no engine code)
   Auction.UnitTests/        domain rules + CsCheck property tests
@@ -334,6 +350,7 @@ Each package is pinned in `Directory.Packages.props` and locked by the lock file
 - **Telemetry (OBS-01):** with `OTEL_EXPORTER_OTLP_ENDPOINT` set, the API and engine export traces, metrics and logs over OTLP. A bid's trace runs from the API request through the gRPC call to the engine's `auction.transaction` span and its queries. The outbox relay's publish batches are spans too. The `observability` profile adds the standalone Aspire dashboard (UI on 127.0.0.1:18888). Without the endpoint, nothing is registered.
 - **Operator console (MCP-04):** with `OPERATOR_PASSWORD` set (`./run.sh` generates it), `docker compose -f deploy/compose.yaml --profile ops run --rm ops` starts Ollama 0.40.19 and builds `auction-operator` from `deploy/ollama/Modelfile`. Before building, it checks the pulled base model's ID against the known one, and the first run downloads about 2.5 GB into the `ollama-models` volume. Then it opens the console. Nothing in the profile publishes a port.
 - **Operator console on the hosted site (MCP-04):** CI publishes `auction-ops` with the other images, and `deploy.sh` pulls it with each release when it can; a missing console image is logged and never holds back the site. `compose.release.yaml` runs Ollama from `auction-ollama:modelfile-<hash>`, an image with `auction-operator` already built inside. `deploy/ollama/publish.sh` builds and pushes it whenever the Modelfile changes, and `ReleaseFilesTests` fails until the release names the new hash. None of it starts with a deploy. With `OPERATOR_PASSWORD` in the host's environment file, the owner signs in to the host and runs `sh ~/.auction-live/deploy.sh --console`: it reruns the migrator (so a password added after the release went live still seeds the operator), opens the console against the live commit and stops Ollama afterwards, freeing the model's 5 GB.
+- **Admin assistant on the hosted site (MCP-06):** with `ASSISTANT_ENABLED=true` and `ASSISTANT_TOKEN` in the host's environment file, each release starts the `assistant` profile (the `auction-ops` image in serve mode, Ollama and its check) once the site is live and healthy. A failure is logged and the site runs without it; a release is never held back or rolled back for it. `sh ~/.auction-live/deploy.sh --assistant` starts it on the live commit without waiting for a release. Ollama unloads the model after 10 idle minutes (`OLLAMA_KEEP_ALIVE`), and the console leaves Ollama running when the assistant is enabled.
 - **Live (HOST-02, Should):** the same containers on a home server behind the portfolio site's reverse proxy; TLS terminates at that proxy.
 
 **Hosting (HOST-01), as built:** `/health` answers without touching any dependency; `/ready` needs PostgreSQL and the engine (Redis is never a readiness condition). `PATH_BASE` serves pages, API, hub and cookie under one path (the client's links are all relative to its `<base href>`, which the server sets), and `TRUSTED_PROXIES` names the only addresses whose forwarded headers are believed. `docker compose -f deploy/compose.yaml run --rm migrator reset-demo` returns the data to the seeded state without touching any password.

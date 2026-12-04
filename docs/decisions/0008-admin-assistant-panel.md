@@ -18,7 +18,7 @@ What shapes the design:
 ### Who can use it
 
 - **Staff admins only, by default.** The panel is offered to accounts of kind `admin` (seeded or created by the owner), not to visitor admins. `ASSISTANT_ACCESS=admins` opens it to every admin, visitor admins included; any other value means staff. Everyone else gets the admin area's usual 404, so the panel's routes aren't revealed.
-- **Off unless configured.** Without `ASSISTANT_URL` and `ASSISTANT_TOKEN` the API reports the assistant unavailable and the panel stays hidden.
+- **Off unless configured.** Without the service's address (`Api:AssistantAddress`, fixed in Compose) and `ASSISTANT_TOKEN`, the assistant's routes are the admin area's 404 and the panel stays hidden; it also stays hidden while the service doesn't answer.
 
 ### Whose authority it uses
 
@@ -28,7 +28,7 @@ What shapes the design:
 ### Where it runs
 
 - **A separate internal service, `assistant`**: the `auction-ops` image started in its `serve` mode. It has no published port and accepts only requests carrying `ASSISTANT_TOKEN` (the same pattern as the simulator's control endpoint). It talks to Ollama and back to the API on the internal network.
-- **The MCP server runs in process**, one per question, joined to the chat loop by in-memory pipes; the tools, their bounds and the confirmation gate are the same code as the stdio server's.
+- **The MCP server runs in process**, one per conversation, joined to the chat loop by in-memory pipes; the tools, their bounds and the confirmation gate are the same code as the stdio server's.
 - **The API is the only way in.** `/api/v1/admin/assistant/*` sits in the admin route group (admin-only, 404 otherwise, the write rate limit) and relays to the service. The browser never reaches the service or Ollama.
 
 ### How a conversation works
@@ -75,6 +75,6 @@ The live site starts Ollama and the assistant only when `ASSISTANT_ENABLED=true`
 ## Consequences
 
 - `Auction.Ops` becomes a web host as well as a console; `Auction.Mcp` gains a delegated-session mode and an in-process server factory.
-- New settings: `ASSISTANT_URL`, `ASSISTANT_TOKEN`, `ASSISTANT_ACCESS` for the API; `ASSISTANT_TOKEN` for the service; `ASSISTANT_ENABLED` for the deploy.
-- The session cookie crosses one more service on the internal network. It is held in memory for the length of one question and never logged.
+- New settings: `ASSISTANT_TOKEN` and `ASSISTANT_ACCESS` for the API (its `Api:AssistantAddress` is fixed in Compose); `ASSISTANT_TOKEN` for the service; `ASSISTANT_ENABLED` for the deploy.
+- The session cookie crosses one more service on the internal network. It is held in memory for the life of the conversation (replaced with each question, dropped when the conversation ends) and never logged.
 - Tests cover the relay and access rules against a stand-in service, the turn store's bounds and confirmations with a scripted model, and a whole question from the API through the real MCP tools back into the API, audited under the asking admin.

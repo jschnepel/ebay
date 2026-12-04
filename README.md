@@ -101,6 +101,7 @@ To test the built containers end to end on a throwaway stack (ports 9280–9282)
 - **A load run from the command line:** `docker compose -f deploy/compose.yaml run --rm simulator run realistic`. The profiles are `smoke`, `realistic` and `hot-burst`, and the report includes the verifier's findings.
 - **Reset to the seeded state:** `docker compose -f deploy/compose.yaml run --rm migrator reset-demo`.
 - **Ask the system in plain language:** `docker compose -f deploy/compose.yaml --profile ops run --rm ops` opens an operator console on a local model (the first run downloads about 2.5 GB). It answers through the operations MCP server's tools and asks y/N before suspending, cancelling or resetting anything ([ADR-0006](docs/decisions/0006-operations-mcp-server.md)).
+- **Ask from the Admin area:** with the `assistant` profile running, staff admins get an Assistant panel that uses the same tools with their own account, shows each tool call, and asks them to confirm every change ([ADR-0008](docs/decisions/0008-admin-assistant-panel.md)).
 - **Traces, metrics and logs:** `OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889 docker compose -f deploy/compose.yaml --profile observability up -d`, then open <http://localhost:18888>.
 - **Over plain HTTP:** [`Auction.Api.http`](src/Auction.Api/Auction.Api.http) walks the same journey.
 </details>

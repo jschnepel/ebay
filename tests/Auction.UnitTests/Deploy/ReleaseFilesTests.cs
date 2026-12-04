@@ -36,6 +36,23 @@ public sealed partial class ReleaseFilesTests
         Assert.Matches(@"(?m)^  ops:\s*\n\s*<<: \*release\s*\n\s*image: .*/auction-ops:", Read("deploy/compose.release.yaml"));
     }
 
+    [Fact]
+    public void The_release_runs_the_admin_assistant_from_the_published_console_image()
+    {
+        Assert.Matches(@"(?m)^  assistant:\s*\n\s*<<: \*release\s*\n\s*image: .*/auction-ops:", Read("deploy/compose.release.yaml"));
+    }
+
+    [Fact]
+    public void A_deploy_starts_the_assistant_only_when_enabled_and_after_the_site_is_live()
+    {
+        var deploy = Read("deploy/deploy.sh");
+        var live = deploy.IndexOf("log \"live: $target\"", StringComparison.Ordinal);
+        var assistant = deploy.IndexOf("start_assistant \"$target\"", StringComparison.Ordinal);
+
+        Assert.Contains("ASSISTANT_ENABLED=true", deploy, StringComparison.Ordinal);
+        Assert.InRange(assistant, live + 1, int.MaxValue);
+    }
+
     private static string Read(string relative) => File.ReadAllText(Path.Combine(SourceScan.RepoRoot(), relative)).ReplaceLineEndings("\n");
 
     private static string[] Names(string list, char separator) =>
