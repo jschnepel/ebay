@@ -61,13 +61,19 @@ public sealed class DemoSeedTests(MigratedDatabase db)
     }
 
     [Fact]
-    public async Task Without_an_operator_password_no_operator_account_exists()
+    public async Task Seeding_without_an_operator_password_adds_no_operator_account()
     {
+        // The database is shared: the operator test in this class may already have seeded the account, so compare
+        // before and after rather than expecting none (tests in one class never run at the same time).
+        var before = await OperatorAccountsAsync();
+
         await DemoSeed.RunAsync(db.ConnectionStringFor(MigratedDatabase.Migrator), Passwords, TestContext.Current.CancellationToken);
 
-        Assert.Equal(0, await db.ScalarAsync<long>(
-            MigratedDatabase.Migrator, "SELECT count(*) FROM users WHERE email = $1", DemoSeedOptions.OperatorEmail));
+        Assert.Equal(before, await OperatorAccountsAsync());
     }
+
+    private Task<long> OperatorAccountsAsync() =>
+        db.ScalarAsync<long>(MigratedDatabase.Migrator, "SELECT count(*) FROM users WHERE email = $1", DemoSeedOptions.OperatorEmail);
 
     [Fact]
     public async Task Seeded_accounts_need_their_password_and_the_seeded_auctions_are_active()
