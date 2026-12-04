@@ -100,6 +100,7 @@ To test the built containers end to end on a throwaway stack (ports 9280–9282)
 - **Other ports:** `PORT=9080 ./run.sh`, or set them in `deploy/.env`.
 - **A load run from the command line:** `docker compose -f deploy/compose.yaml run --rm simulator run realistic`. The profiles are `smoke`, `realistic` and `hot-burst`, and the report includes the verifier's findings.
 - **Reset to the seeded state:** `docker compose -f deploy/compose.yaml run --rm migrator reset-demo`.
+- **Ask the system in plain language:** `docker compose -f deploy/compose.yaml --profile ops run --rm ops` opens an operator console on a local model (the first run downloads about 2.5 GB). It answers through the operations MCP server's tools and asks y/N before suspending, cancelling or resetting anything ([ADR-0006](docs/decisions/0006-operations-mcp-server.md)).
 - **Traces, metrics and logs:** `OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889 docker compose -f deploy/compose.yaml --profile observability up -d`, then open <http://localhost:18888>.
 - **Over plain HTTP:** [`Auction.Api.http`](src/Auction.Api/Auction.Api.http) walks the same journey.
 </details>
@@ -120,7 +121,7 @@ The demo deploys itself. Once every CI check passes on `main`, CI publishes sign
 | [Decision records](docs/decisions/) | The significant decisions and the alternatives considered |
 
 ```
-src/      the engine, API, web client, migrator, simulator and verifier
+src/      the engine, API, web client, migrator, simulator, verifier and the operations MCP server and console
 tests/    unit, property, integration, browser and container tests
 deploy/   Docker Compose, the environment template and the deploy script
 docs/     the documents above

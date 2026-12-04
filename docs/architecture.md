@@ -165,6 +165,22 @@ Everything under `/api/v1`, JSON only, documented at `/openapi/v1.json`. Errors 
 
 The same host serves the Blazor WebAssembly client: its files through static assets, and its page for every other non-API path, so a deep link such as `/auctions/{id}` loads the app. An unknown `/api` path is a 404 problem, never the page. Every response carries a content security policy (scripts from this origin only, with `'wasm-unsafe-eval'` for WebAssembly; `connect-src 'self'`; no framing), `nosniff` and `Referrer-Policy: same-origin`.
 
+## Operations MCP server
+
+An optional operator console ([ADR-0006](decisions/0006-operations-mcp-server.md), MCP-01 to MCP-04) answers admin questions in plain language with a local model, and takes moderation actions only after the operator confirms each one:
+
+```
+Auction.Ops (console) --stdio, MCP--> Auction.Mcp --HTTP, cookie--> API /api/v1/admin/* and public reads
+      |                                    |
+      +--HTTP--> Ollama (auction-operator) +-- asks the operator (MCP elicitation) before any write
+```
+
+- **No privilege of its own.** `Auction.Mcp` has no database connection, no engine client and no secret beyond the operator's password. It signs in as `operator@auction.test`, an ordinary admin account, and calls the same routes as the Admin area. Authorization, validation and the audit log therefore stay in the API. The account is seeded only when `OPERATOR_PASSWORD` is set, so the hosted demo has none.
+- **Reads** are one or a few API calls rendered as compact JSON for a small model. Every `…Cents` value gains its dollar text, lists take 20 items with a cursor, and a result stops at 8,000 characters. A malformed id is refused before any call, and an API refusal reaches the model as an error carrying the API's code.
+- **Writes** are marked destructive. Each one validates its arguments first, then asks the operator through MCP elicitation, and calls the API only when they tick "confirm". A client that can't ask, a decline, a cancel or a failed ask sends nothing. A write carries one idempotency key across its retries.
+- **The console** hands the server's tools to the model through Microsoft.Extensions.AI function invocation, and prints each tool call before it runs. A confirmation is a y/N prompt.
+- **Bounds** (the full table is in ADR-0006): 20 items per call, 8,000 characters per result, 3 retries of a 503 (waiting at most 5 s), 1 re-sign-in, 8 tool calls per question, 20 messages of history, 2,000 characters per question and 120 s for an answer.
+
 ## Solution layout
 
 ```
@@ -178,6 +194,8 @@ src/
   Auction.Simulator/   CLI virtual users over the public API (smoke, realistic, hot-burst), then the verifier; `serve` runs the admin area's control endpoint
                        and, in the demo, the always-on live marketplace (Live/, with its photo catalogue in Catalogue/)
   Auction.Verifier/    read-only invariant checker using the reference model
+  Auction.Mcp/         operations MCP server over stdio: admin reads and confirmed writes as tools, through the admin API only
+  Auction.Ops/         operator console: a local Ollama model using Auction.Mcp's tools, y/N before any write
 tests/
   Auction.ReferenceModel/   naive auction rules shared by the verifier and property tests (no engine code)
   Auction.UnitTests/        domain rules + CsCheck property tests
@@ -189,7 +207,7 @@ tests/
                             CLI); eng/e2e.sh starts a throwaway Compose project for them and removes it
 ```
 
-Projects are added as each build step needs them; today `Auction.Domain`, `Auction.Migrator`, `Auction.Contracts`, `Auction.Engine` (gRPC service and close worker), `Auction.Api`, `Auction.Web`, `Auction.Simulator`, `Auction.Verifier`, the unit and integration tests and the reference model exist. The browser tests live in the integration test project so they share its database and engine fixtures.
+Projects are added as each build step needs them; today `Auction.Domain`, `Auction.Migrator`, `Auction.Contracts`, `Auction.Engine` (gRPC service and close worker), `Auction.Api`, `Auction.Web`, `Auction.Simulator`, `Auction.Verifier`, `Auction.Mcp`, `Auction.Ops`, the unit and integration tests and the reference model exist. The browser tests live in the integration test project so they share its database and engine fixtures.
 
 ## Data model
 
@@ -241,6 +259,7 @@ How the rules above, and the requirements, are shown to hold.
 - **Unit tests** for every auction rule. Each rejection is paired with a control case that must succeed.
 - **Property tests** (CsCheck): each run generates 2,000 random auctions with random terms and bid sequences, and checks the rules against a separate naive reference model.
 - **Planted-bug checks:** deliberate bugs planted during development were each caught by the suite: seven in the rules, three in the database triggers and grants, and five in the engine (no row lock, the clock read before the lock wait, a private amount written to the history, a close worker that skips the lock, and one that closes early), two in the gRPC mapping, and six more for idempotency, draft privacy, event payloads and grants (an idempotency key that ignores a clash on another auction, other users' drafts made visible, a bidder id in an event, a sweep that deletes fresh keys, a worker that never sweeps, and over-granted roles), and ten in the API (a foreign origin or a form post accepted, the reserve shown to everyone, drafts readable by anyone, email-only sign-in for password accounts, ownership revealed with 403, an uncapped page size, an extra query per page, a `SameSite=Lax` cookie, and an admin allowed to sell), and eight for the web client and seed (another seller's auctions in "my auctions", every bid shown as leading, a minimum bid without the increment, a page that may be framed, the app's page served for an unknown API path, a seed that resets passwords, the opening price shown after a bid, and a repeated sign-up not offered the existing account), and seven for live updates (a relay that ignores the snapshot horizon or waits only for NOTIFY, a hub whose WebSocket handshake skips the Origin check, an auction page or directory that ignores hints, no periodic reconcile, and an older answer replacing a newer one). Four more for the simulator and verifier: an engine with the auction row lock removed (the 50-bidder hot burst exposes it), a verifier that skips the standing or the visible-price check, and a run that passes without a clean verifier report. Seven for the admin area: admin routes open to any signed-in user, moderation without an audit row, an outbid notice sent to the new leader, a disabled user keeping their session, a KPI window one second too long, drafts in the moderation list, and the Sell area shown to admins. Eight for accounts and notices: a sign-in that leaves other sessions alive, a sign-out that only drops the cookie, revoked sessions still accepted, anyone marking any notification read, a bell never told, writes without a rate limit, no lockout after wrong passwords, and an open page that ignores the sign-out message. Eight for images: an upload that trusts the claimed type, an attach that ignores who owns the blob, a fifth image allowed, draft images cached publicly, a quota checked without its row lock, a sweep that ignores links, a 21st publish in a day, and published images not frozen in the database. Six for the Redis jobs: no version announce when a command is accepted (exposed by holding the relay back), a revoked session left in the cache, limits and presence counted per instance only, an "ending soon" filter without its window, and a sign-in that fails while Redis is down. Four for the design: an error with no way to retry, a bell button with no accessible name (axe), cards too wide for a phone, and drafts that can't be deleted. Five for hosting: readiness that ignores the engine, forwarded headers believed from anyone, a reset that keeps visitors' accounts, a page base that ignores the path base, and a cookie scoped to the whole host. Eight for the admin simulator control, the audit log and telemetry: an API that sends the engine no trace context, a control endpoint that accepts any token, a demo that allows the hot burst, simulator starts and stops left out of the audit, an audit log listed oldest first, an engine command without its transaction span, a publish batch without its span, and telemetry that is never exported. Five for the demo reset and the live controls: a reset that leaves sessions cached in Redis, a fresh install that resets at once, a reset reachable outside the demo, a reset sent without its confirmation, and live-marketplace pauses left out of the audit.
+- **MCP tools over the real protocol:** the server and a client joined by in-memory pipes, the server calling the in-process API as an admin. The tests check every tool's annotations, paging, error codes, and that no unconfirmed write changes the auction or the audit log. The console is tested against a scripted model.
 - **Coding-rules scan** (`CodeRulesTests`): every hand-written source file, with comments and literals blanked out, is checked for `goto`, `while (true)`, `for (;;)`, `unsafe`, `dynamic`, `#if` or `#define`, and a warning suppression with no reason beside it.
 - **Real infrastructure:** database tests run against PostgreSQL 18, never an in-memory provider.
 - **Browser tests** (Playwright, headless Chromium): a seller lists and publishes, a buyer bids, and both see the new price after a reload, in the in-process site and again against the one-command Compose stack.
@@ -302,6 +321,9 @@ Each package is pinned in `Directory.Packages.props` and locked by the lock file
 | Microsoft.Testing.Extensions.CodeCoverage | Line coverage for the CI floor | Microsoft .NET Library licence |
 | OpenTelemetry.Extensions.Hosting, OpenTelemetry.Exporter.OpenTelemetryProtocol, OpenTelemetry.Instrumentation.AspNetCore, .Http, .Runtime | Traces, metrics and logs over OTLP (OBS-01) | Apache-2.0 |
 | Aspire dashboard (container image, optional profile) | Viewing the OTLP telemetry during development | MIT |
+| ModelContextProtocol, Microsoft.Extensions.Hosting | The operations MCP server and its host (MCP-01 to MCP-03) | Apache-2.0, MIT |
+| Microsoft.Extensions.AI, OllamaSharp | The operator console's tool-calling chat with a local model (MCP-04) | MIT |
+| Ollama (container image, `ops` profile), Qwen3 4B Instruct 2507 | The local model runtime and the base of `auction-operator` | MIT, Apache-2.0 |
 
 ## Deployment view
 
@@ -310,6 +332,7 @@ Each package is pinned in `Directory.Packages.props` and locked by the lock file
 - **Live marketplace (SIM-02):** with `LIVE_SIMULATION=true` (the demo), `simulator serve` also keeps about 40 photographed listings live from 24 simulated sellers while the 50 simulated bidders bid on every active auction. Each cycle it reads the site through the public API rather than trusting memory, so it replaces cancelled listings, skips disabled accounts and sellers at their daily limit, and signs in again and refills after a reset. A short run takes the run lock from it and gives it back afterwards; an admin's pause lasts at most 30 minutes. The verifier checks everything since it started every five minutes.
 - **Demo reset (ADM-04):** the `demo-clock` service (the migrator image, `migrator demo-clock`) runs `reset-demo` every day at `DEMO_RESET_AT_UTC` and whenever an admin's request waits in `demo_resets` (the API may only insert and read there), then clears Redis, which holds only caches, so no removed session stays valid. Its health check reads a heartbeat file it touches on every check.
 - **Telemetry (OBS-01):** with `OTEL_EXPORTER_OTLP_ENDPOINT` set, the API and engine export traces, metrics and logs over OTLP. A bid's trace runs from the API request through the gRPC call to the engine's `auction.transaction` span and its queries. The outbox relay's publish batches are spans too. The `observability` profile adds the standalone Aspire dashboard (UI on 127.0.0.1:18888). Without the endpoint, nothing is registered.
+- **Operator console (MCP-04):** with `OPERATOR_PASSWORD` set (`./run.sh` generates it), `docker compose -f deploy/compose.yaml --profile ops run --rm ops` starts Ollama 0.40.19 and builds `auction-operator` from `deploy/ollama/Modelfile`. Before building, it checks the pulled base model's ID against the known one, and the first run downloads about 2.5 GB into the `ollama-models` volume. Then it opens the console. Nothing in the profile publishes a port.
 - **Live (HOST-02, Should):** the same containers on a home server behind the portfolio site's reverse proxy; TLS terminates at that proxy.
 
 **Hosting (HOST-01), as built:** `/health` answers without touching any dependency; `/ready` needs PostgreSQL and the engine (Redis is never a readiness condition). `PATH_BASE` serves pages, API, hub and cookie under one path (the client's links are all relative to its `<base href>`, which the server sets), and `TRUSTED_PROXIES` names the only addresses whose forwarded headers are believed. `docker compose -f deploy/compose.yaml run --rm migrator reset-demo` returns the data to the seeded state without touching any password.
