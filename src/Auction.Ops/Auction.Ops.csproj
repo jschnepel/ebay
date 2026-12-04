@@ -3,12 +3,18 @@
   <!--
     The operator console (ADR-0006): a chat with a local Ollama model that answers through the operations MCP
     server's tools. It starts Auction.Mcp over stdio, prints every tool call, and asks y/N before any write.
+    With "serve" it is the Admin area's assistant service (ADR-0008) instead.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The assistant service (ADR-0008) is a small web host. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" />

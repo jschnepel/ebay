@@ -1,11 +1,21 @@
 using Auction.Ops;
+using Auction.Ops.Assistant;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol.Client;
 using OllamaSharp;
 
-// The operator console (ADR-0006): a local model answering through the operations MCP server's tools.
+// The operator console (ADR-0006): a local model answering through the operations MCP server's tools. With "serve" it
+// is the Admin area's assistant service instead (ADR-0008), and "health" probes that service.
 const int MaxTurns = 1_000;
+
+switch (args.FirstOrDefault())
+{
+    case "serve":
+        return await AssistantServer.ServeAsync(args[1..]);
+    case "health":
+        return await AssistantServer.ProbeAsync();
+}
 
 OpsSettings settings;
 try
