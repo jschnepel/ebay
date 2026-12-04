@@ -6,12 +6,15 @@ namespace Auction.Mcp;
 
 /// <summary>
 /// The server's only way into the system (ADR-0006): HTTP calls to the admin API as the operator account. It signs in
-/// on first use and once more after a 401, retries a 503 a bounded number of times with the same Idempotency-Key, and
+/// on first use and once more when the session is lost, retries a 503 a bounded number of times with the same Idempotency-Key, and
 /// turns every refusal into an <see cref="AdminApiException"/> carrying the API's code.
 /// </summary>
 internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLimits limits, TimeProvider time) : IDisposable
 {
     public const string SignInPath = "/api/v1/account/sign-in";
+    public const string SessionPath = "/api/v1/account/me";
+
+    private const string AdminPrefix = "/api/v1/admin";
 
     private const string KeyHeader = "Idempotency-Key";
     private const int MaxReSignIns = 1;
@@ -36,7 +39,7 @@ internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLi
         {
             await EnsureSignedInAsync(cancellationToken);
             using var response = await SendWithRetriesAsync(method, path, body, key, cancellationToken);
-            if (response.StatusCode != HttpStatusCode.Unauthorized)
+            if (!await SessionLostAsync(response, path, cancellationToken))
             {
                 return await ReadAsync(response, cancellationToken);
             }
@@ -68,6 +71,24 @@ internal sealed class AdminApi(HttpClient http, McpSettings settings, AdminApiLi
         {
             signInGate.Release();
         }
+    }
+
+    // Admin routes answer a lost session (a newer sign-in, the demo reset) with 404 to stay hidden, so a 404 there
+    // is checked against the account route, which says 401 when the session is gone.
+    private async Task<bool> SessionLostAsync(HttpResponseMessage response, string path, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            return true;
+        }
+
+        if (response.StatusCode != HttpStatusCode.NotFound || !path.StartsWith(AdminPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        using var session = await SendOnceAsync(HttpMethod.Get, SessionPath, null, key: null, cancellationToken);
+        return session.StatusCode == HttpStatusCode.Unauthorized;
     }
 
     private async Task<HttpResponseMessage> SendWithRetriesAsync(

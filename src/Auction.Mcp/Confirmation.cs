@@ -13,7 +13,8 @@ namespace Auction.Mcp;
 internal static partial class Confirmation
 {
     public const int MaxReasonLength = 500;
-    public const string NotDone = "Not done: the operator did not confirm.";
+    public const string NotDone =
+        "Not done: the operator declined, so nothing changed. If they ask for it again, call this tool again; they will be asked again.";
 
     private const string Field = "confirm";
 

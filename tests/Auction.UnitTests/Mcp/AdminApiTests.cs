@@ -34,6 +34,40 @@ public sealed class AdminApiTests
     }
 
     [Fact]
+    public async Task A_404_from_an_admin_route_after_the_session_ended_signs_in_again_once()
+    {
+        // Admin routes answer a lost session with 404, to stay hidden; the account route says 401.
+        var handler = new ScriptedHandler()
+            .Then(HttpStatusCode.OK, "{}")
+            .Then(HttpStatusCode.NotFound, """{"code":"not_found","title":"Not found."}""")
+            .Then(HttpStatusCode.Unauthorized)
+            .Then(HttpStatusCode.OK, "{}")
+            .Then(HttpStatusCode.OK, Ok);
+
+        var result = await Api(handler).GetAsync("/api/v1/admin/health", TestContext.Current.CancellationToken);
+
+        Assert.True(result.GetProperty("ok").GetBoolean());
+        Assert.Equal(
+            ["/api/v1/account/sign-in", "/api/v1/admin/health", "/api/v1/account/me", "/api/v1/account/sign-in", "/api/v1/admin/health"],
+            handler.Requests.Select(r => r.Path));
+    }
+
+    [Fact]
+    public async Task A_404_from_an_admin_route_with_a_live_session_is_not_found()
+    {
+        var handler = new ScriptedHandler()
+            .Then(HttpStatusCode.OK, "{}")
+            .Then(HttpStatusCode.NotFound, """{"code":"not_found","title":"No such user."}""")
+            .Then(HttpStatusCode.OK, "{}");
+
+        var error = await Assert.ThrowsAsync<AdminApiException>(() =>
+            Api(handler).GetAsync($"/api/v1/admin/users/{Guid.Empty}", TestContext.Current.CancellationToken));
+
+        Assert.Equal((404, "not_found"), (error.Status, error.Code));
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task A_second_401_after_signing_in_again_throws_AdminApiException_401()
     {
         var handler = new ScriptedHandler()
