@@ -10,13 +10,16 @@ namespace Auction.UnitTests.Deploy;
 public sealed partial class ReleaseFilesTests
 {
     [Fact]
-    public void Ci_publishes_exactly_the_images_the_host_pulls_including_the_console()
+    public void Ci_publishes_exactly_the_site_images_the_host_needs_and_the_console_it_pulls_when_it_can()
     {
         var published = Names(PublishMatrix().Match(Read(".github/workflows/ci.yml")).Groups[1].Value, ',');
-        var pulled = Names(DeployImages().Match(Read("deploy/deploy.sh")).Groups[1].Value, ' ');
+        var deploy = Read("deploy/deploy.sh");
+        var site = Names(DeployImages().Match(deploy).Groups[1].Value, ' ');
 
-        Assert.Equal(published.Order(), pulled.Order());
-        Assert.Contains("ops", pulled);
+        // A console image that isn't there (say, a package still private) must not stop the site deploying.
+        Assert.DoesNotContain("ops", site);
+        Assert.Contains("auction-ops:sha-", ConsoleImage().Match(deploy).Value, StringComparison.Ordinal);
+        Assert.Equal(published.Order(), site.Append("ops").Order());
     }
 
     [Fact]
@@ -43,4 +46,7 @@ public sealed partial class ReleaseFilesTests
 
     [GeneratedRegex(@"for name in ([a-z ]+); do")]
     private static partial Regex DeployImages();
+
+    [GeneratedRegex(@"console_image\(\) \{[^}]*\}")]
+    private static partial Regex ConsoleImage();
 }

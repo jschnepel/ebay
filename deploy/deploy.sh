@@ -48,10 +48,13 @@ newest_passing() {
 }
 
 images() {
-    for name in migrator engine api simulator ops; do
+    for name in migrator engine api simulator; do
         echo "$registry/auction-$name:sha-$1"
     done
 }
+
+# The operator console's image (ADR-0006): pulled with each release when it can be, but the site never waits on it.
+console_image() { echo "$registry/auction-ops:sha-$1"; }
 
 # True when every image for the commit is on this machine, pulling the ones that aren't.
 have_images() {
@@ -105,7 +108,7 @@ healthy() {
 prune() {
     ls -1t "$home/releases" | tail -n +$((keep + 1)) | while read -r old; do
         [ "$old" = "$1" ] || [ "$old" = "$2" ] || {
-            for image in $(images "$old"); do docker image rm "$image" >/dev/null 2>&1 || true; done
+            for image in $(images "$old") $(console_image "$old"); do docker image rm "$image" >/dev/null 2>&1 || true; done
             rm -rf "${home:?}/releases/$old"
         }
     done
@@ -127,6 +130,10 @@ esac
 current=$(cat "$home/current" 2>/dev/null || true)
 if [ "$mode" = console ]; then
     [ -n "$current" ] || { echo "Nothing is live yet; deploy first." >&2; exit 1; }
+    grep -q '^OPERATOR_PASSWORD=..*' "$home/.env" || { echo "Set OPERATOR_PASSWORD in $home/.env first." >&2; exit 2; }
+    docker image inspect "$(console_image "$current")" >/dev/null 2>&1 || docker pull -q "$(console_image "$current")" >/dev/null         || { echo "No console image for $current (not published, or the auction-ops package is private)." >&2; exit 1; }
+    # The migrator is safe to repeat: it seeds the operator account if OPERATOR_PASSWORD was set after this release went live.
+    compose "$current" run --rm migrator >/dev/null || { echo "The migrator failed; see: docker compose -p $project logs migrator" >&2; exit 1; }
     status=0
     compose "$current" --profile ops run --rm ops || status=$?
     # The model holds about 5 GB while it runs; nothing else uses it.
@@ -164,6 +171,8 @@ if ! have_images "$target"; then
     log "images for $target are not available (not published yet, or the packages are private); still on ${current:-nothing}"
     exit 1
 fi
+
+docker pull -q "$(console_image "$target")" >/dev/null 2>&1     || log "no console image for $target (not published, or the auction-ops package is private); the site deploys without it"
 
 log "deploying $target (live: ${current:-nothing})"
 if start "$target" && healthy; then
