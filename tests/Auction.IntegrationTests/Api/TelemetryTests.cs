@@ -9,7 +9,13 @@ using Microsoft.AspNetCore.Http;
 
 namespace Auction.IntegrationTests.Api;
 
-/// <summary>OpenTelemetry export over OTLP (OBS-01), received by a stand-in collector.</summary>
+/// <summary>
+/// OpenTelemetry export over OTLP (OBS-01), received by a stand-in collector. A meter provider listens to every
+/// "Auction.Api" meter in the process, not just its own host's, and binds an instrument name to the first one it sees;
+/// when another test's host is disposed meanwhile, that name's stream goes with it and this host's measurements are
+/// lost. So these tests run alone.
+/// </summary>
+[Collection(Telemetry.Name)]
 public sealed class TelemetryTests(MigratedDatabase db)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -119,5 +125,15 @@ public sealed class TelemetryTests(MigratedDatabase db)
             await _app.StopAsync(Ct);
             await _app.DisposeAsync();
         }
+    }
+}
+
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class Telemetry
+{
+    public const string Name = "Telemetry";
+
+    private Telemetry()
+    {
     }
 }
