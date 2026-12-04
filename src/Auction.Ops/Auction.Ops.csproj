@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Auction.UnitTests" />
+    <InternalsVisibleTo Include="Auction.IntegrationTests" />
   </ItemGroup>
 
 </Project>
