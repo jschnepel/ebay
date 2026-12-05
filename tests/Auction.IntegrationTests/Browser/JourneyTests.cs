@@ -78,7 +78,35 @@ public sealed class JourneyTests(MigratedDatabase db, Browsers browsers)
     }
 
     [Fact]
-    public async Task An_email_no_account_uses_is_told_so_and_reminded_of_the_daily_reset()
+    public async Task Staff_sign_in_with_no_password_asks_for_one()
+    {
+        var visitor = await browsers.NewPageAsync(await Browsers.SiteAsync(db));
+
+        await visitor.GotoAsync("/sign-in");
+        await visitor.GetByRole(AriaRole.Button, new() { Name = "Staff sign-in" }).ClickAsync();
+        await visitor.GetByLabel("Email", new() { Exact = true }).FillAsync($"{Guid.NewGuid():N}@example.test");
+        await visitor.GetByRole(AriaRole.Button, new() { Name = "Sign in", Exact = true }).ClickAsync();
+
+        await Assertions.Expect(visitor.GetByTestId("sign-in-error")).ToHaveTextAsync("Enter the password.");
+    }
+
+    [Fact]
+    public async Task A_password_typed_for_staff_sign_in_is_gone_after_switching_to_create_account_and_back()
+    {
+        var visitor = await browsers.NewPageAsync(await Browsers.SiteAsync(db));
+
+        await visitor.GotoAsync("/sign-in");
+        await visitor.GetByRole(AriaRole.Button, new() { Name = "Staff sign-in" }).ClickAsync();
+        await visitor.GetByLabel("Password", new() { Exact = true }).FillAsync("typed-then-abandoned");
+        await visitor.OpenCreateAccountAsync();
+        await visitor.GetByRole(AriaRole.Button, new() { Name = "Sign in instead" }).ClickAsync();
+        await visitor.GetByRole(AriaRole.Button, new() { Name = "Staff sign-in" }).ClickAsync();
+
+        await Assertions.Expect(visitor.GetByLabel("Password", new() { Exact = true })).ToHaveValueAsync("");
+    }
+
+    [Fact]
+    public async Task An_email_no_created_account_uses_is_told_so_and_reminded_of_the_daily_reset_and_staff_sign_in()
     {
         var visitor = await browsers.NewPageAsync(await Browsers.SiteAsync(db));
 
@@ -86,8 +114,10 @@ public sealed class JourneyTests(MigratedDatabase db, Browsers browsers)
         await visitor.GetByLabel("Email", new() { Exact = true }).FillAsync($"{Guid.NewGuid():N}@example.test");
         await visitor.GetByRole(AriaRole.Button, new() { Name = "Sign in", Exact = true }).ClickAsync();
 
-        await Assertions.Expect(visitor.GetByTestId("sign-in-error")).ToContainTextAsync("No account uses that email");
+        // A staff email without its password lands here too, so the answer can't claim no account uses it.
+        await Assertions.Expect(visitor.GetByTestId("sign-in-error")).ToContainTextAsync("No account you created uses that email");
         await Assertions.Expect(visitor.GetByTestId("sign-in-error")).ToContainTextAsync("daily reset");
+        await Assertions.Expect(visitor.GetByTestId("sign-in-error")).ToContainTextAsync("Staff accounts sign in under Staff sign-in.");
     }
 
     [Fact]
