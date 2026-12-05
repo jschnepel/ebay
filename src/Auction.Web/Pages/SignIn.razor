@@ -95,7 +95,7 @@
 
     private string? _existingEmail;
 
-    private void ShowCreate() => (_creating, _staff, _error, _existingEmail) = (true, false, null, null);
+    private void ShowCreate() => (_creating, _staff, _password, _error, _existingEmail) = (true, false, "", null, null);
 
     private void ShowSignIn() => (_creating, _error, _existingEmail) = (false, null, null);
 
@@ -117,14 +117,22 @@
     // that has none, so a visitor who opens the staff form still gets in.
     private Task SignInAsync()
     {
-        if (string.IsNullOrWhiteSpace(_signInEmail))
+        var missing = (string.IsNullOrWhiteSpace(_signInEmail), _staff && _password.Length == 0) switch
         {
-            (_error, _existingEmail) = (_staff ? "Enter the staff account's email." : "Enter the email of an account you created.", null);
+            (true, _) when _staff => "Enter the staff account's email.",
+            (true, _) => "Enter the email of an account you created.",
+            (false, true) => "Enter the password.",
+            _ => null,
+        };
+        if (missing is not null)
+        {
+            (_error, _existingEmail) = (missing, null);
             return Task.CompletedTask;
         }
 
-        var password = _staff && _password.Length > 0 ? _password : null;
-        return RunAsync(() => Api.SignInAsync(_signInEmail, password), withPassword: password is not null);
+        return _staff
+            ? RunAsync(() => Api.SignInAsync(_signInEmail, _password), withPassword: true)
+            : RunAsync(() => Api.SignInAsync(_signInEmail, null));
     }
 
     private Task SignInExistingAsync()
@@ -144,11 +152,12 @@
         _lastProblem = result.Problem;
         if (!result.Succeeded)
         {
-            // Without a password the only cause left is the email; with one, the API won't say which part was wrong.
+            // With a password the API won't say which part was wrong. Without one, the email matched no account a
+            // visitor created; it may still be a staff account, so the answer doesn't say that no account uses it.
             _error = (result.Problem?.Code, withPassword) switch
             {
                 ("sign_in_failed", true) => "The email or password is incorrect.",
-                ("sign_in_failed", false) => "No account uses that email. Accounts you create are removed at the daily reset, so you may need to create it again.",
+                ("sign_in_failed", false) => "No account you created uses that email. Accounts you create are removed at the daily reset, so you may need to create it again. Staff accounts sign in under Staff sign-in.",
                 _ => result.Message,
             };
             return;
