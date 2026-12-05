@@ -34,13 +34,34 @@
     else
     {
         <h1 id="auth-heading" class="auth-title">Sign in</h1>
-        <p class="muted auth-lede">Enter the email of an account you created. There's no password in the demo.</p>
+        @if (_staff)
+        {
+            <p class="muted auth-lede">Staff accounts sign in with their email and password.</p>
+        }
+        else
+        {
+            <p class="muted auth-lede">Enter the email of an account you created. There's no password in the demo.</p>
+        }
         <MudTextField @bind-Value="_signInEmail" Label="Email" InputType="InputType.Email" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+        @if (_staff)
+        {
+            <MudTextField @bind-Value="_password" Label="Password" InputType="InputType.Password" Immediate="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        }
         <MudButton Class="mt-4" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="SignInAsync" Disabled="_busy">Sign in</MudButton>
         <div class="auth-switch">
             <span class="muted">New here?</span>
             <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="ShowCreate">Create account</MudButton>
         </div>
+        <p class="auth-switch">
+            @if (_staff)
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ShowEmailOnly">Sign in by email only</MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ShowStaff">Staff sign-in</MudButton>
+            }
+        </p>
     }
 
     @if (_error is not null)
@@ -64,14 +85,23 @@
     private string _signUpEmail = "";
     private string _role = "user";
     private string _signInEmail = "";
+
+    // Staff accounts (the seeded admin, the operator) have a password; accounts visitors create don't, so the
+    // password box stays hidden until asked for.
+    private bool _staff;
+    private string _password = "";
     private string? _error;
     private bool _busy;
 
     private string? _existingEmail;
 
-    private void ShowCreate() => (_creating, _error, _existingEmail) = (true, null, null);
+    private void ShowCreate() => (_creating, _staff, _error, _existingEmail) = (true, false, null, null);
 
     private void ShowSignIn() => (_creating, _error, _existingEmail) = (false, null, null);
+
+    private void ShowStaff() => (_staff, _error) = (true, null);
+
+    private void ShowEmailOnly() => (_staff, _password, _error) = (false, "", null);
 
     private async Task SignUpAsync()
     {
@@ -83,16 +113,18 @@
         }
     }
 
-    // The page signs in by email alone; the built-in accounts' passwords are for the API (the simulator uses them).
+    // Visitors sign in by email alone; staff add their password. The API ignores a password sent for an account
+    // that has none, so a visitor who opens the staff form still gets in.
     private Task SignInAsync()
     {
         if (string.IsNullOrWhiteSpace(_signInEmail))
         {
-            (_error, _existingEmail) = ("Enter the email of an account you created.", null);
+            (_error, _existingEmail) = (_staff ? "Enter the staff account's email." : "Enter the email of an account you created.", null);
             return Task.CompletedTask;
         }
 
-        return RunAsync(() => Api.SignInAsync(_signInEmail, null));
+        var password = _staff && _password.Length > 0 ? _password : null;
+        return RunAsync(() => Api.SignInAsync(_signInEmail, password), withPassword: password is not null);
     }
 
     private Task SignInExistingAsync()
@@ -103,7 +135,7 @@
 
     private Problem? _lastProblem;
 
-    private async Task RunAsync(Func<Task<ApiResult<Account>>> call)
+    private async Task RunAsync(Func<Task<ApiResult<Account>>> call, bool withPassword = false)
     {
         _busy = true;
         (_error, _existingEmail) = (null, null);
@@ -112,10 +144,13 @@
         _lastProblem = result.Problem;
         if (!result.Succeeded)
         {
-            // The API words this for password sign-in; with no password box, the only cause left is the email.
-            _error = result.Problem?.Code == "sign_in_failed"
-                ? "No account uses that email. Accounts you create are removed at the daily reset, so you may need to create it again."
-                : result.Message;
+            // Without a password the only cause left is the email; with one, the API won't say which part was wrong.
+            _error = (result.Problem?.Code, withPassword) switch
+            {
+                ("sign_in_failed", true) => "The email or password is incorrect.",
+                ("sign_in_failed", false) => "No account uses that email. Accounts you create are removed at the daily reset, so you may need to create it again.",
+                _ => result.Message,
+            };
             return;
         }
 
