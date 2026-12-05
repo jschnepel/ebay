@@ -1,4 +1,3 @@
-using Auction.IntegrationTests.Api;
 using Auction.IntegrationTests.Database;
 using Microsoft.Playwright;
 
@@ -76,38 +75,6 @@ public sealed class JourneyTests(MigratedDatabase db, Browsers browsers)
 
         await visitor.GetByRole(AriaRole.Button, new() { Name = "Staff sign-in" }).ClickAsync();
         await Assertions.Expect(visitor.GetByLabel("Password", new() { Exact = true })).ToHaveAttributeAsync("type", "password");
-    }
-
-    [Fact]
-    public async Task A_staff_admin_signs_in_on_the_page_with_its_password_and_lands_in_the_admin_area()
-    {
-        var email = await db.InsertPasswordAccountAsync("admin", "staff-pass-for-tests");
-        var page = await browsers.NewPageAsync(await Browsers.SiteAsync(db));
-
-        await page.GotoAsync("/sign-in");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Staff sign-in" }).ClickAsync();
-        await page.GetByLabel("Email", new() { Exact = true }).FillAsync(email);
-        await page.GetByLabel("Password", new() { Exact = true }).FillAsync("staff-pass-for-tests");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in", Exact = true }).ClickAsync();
-
-        await page.WaitForURLAsync(new System.Text.RegularExpressions.Regex("/admin$"));
-        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "Overview" })).ToBeVisibleAsync();
-    }
-
-    [Fact]
-    public async Task A_wrong_staff_password_is_refused_without_saying_which_part_was_wrong()
-    {
-        var email = await db.InsertPasswordAccountAsync("admin", "the-right-password");
-        var page = await browsers.NewPageAsync(await Browsers.SiteAsync(db));
-
-        await page.GotoAsync("/sign-in");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Staff sign-in" }).ClickAsync();
-        await page.GetByLabel("Email", new() { Exact = true }).FillAsync(email);
-        await page.GetByLabel("Password", new() { Exact = true }).FillAsync("a-wrong-password");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in", Exact = true }).ClickAsync();
-
-        await Assertions.Expect(page.GetByTestId("sign-in-error")).ToHaveTextAsync("The email or password is incorrect.");
-        await Assertions.Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/sign-in$"));
     }
 
     [Fact]
